@@ -851,7 +851,8 @@ function mergeShaded(geos, y0, y1) {
  * conifer crowns are instanced meshes, so thousands of trees stay cheap.
  */
 function buildTrees(mapped, areas) {
-  const spots = mapped.map(p => [p[0], p[1]]);
+  // no trees on the Piazza or the paved plaza beside it (piazza.treeFree is true there)
+  const spots = mapped.filter(([x, y]) => !piazza?.treeFree?.(x, y)).map(p => [p[0], p[1]]);
   const rand = (a, b) => a + Math.random() * (b - a);
   const scatter = (ring, density, cap) => {
     const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
@@ -859,7 +860,7 @@ function buildTrees(mapped, areas) {
     const n = Math.min(cap, Math.abs(ringArea(ring)) * density);
     for (let k = 0, tries = 0; k < n && tries < n * 4; tries++) {
       const x = rand(x0, x1), y = rand(y0, y1);
-      if (inRing(x, y, ring) && !insideBuilding(x, y, 3)) { spots.push([x, y]); k++; }
+      if (inRing(x, y, ring) && !insideBuilding(x, y, 3) && !piazza?.treeFree?.(x, y)) { spots.push([x, y]); k++; }
     }
   };
   for (const [ring, kind] of areas) {
