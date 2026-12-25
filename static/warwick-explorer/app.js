@@ -171,10 +171,31 @@ const mount = $('scene');
 const mobile = matchMedia('(pointer:coarse)').matches;
 // No logarithmic depth buffer: it turns off the GPU's early depth test and made
 // every layer of ground get shaded. Ground layers use polygon offset instead.
-const renderer = new THREE.WebGLRenderer({ antialias: !mobile, stencil: true, powerPreference: 'high-performance' });
-let pixelRatio = Math.min(devicePixelRatio, 1.5);
-renderer.setPixelRatio(pixelRatio);
-renderer.setSize(innerWidth, innerHeight);
+/**
+ * Name of the graphics processor the browser is using, e.g. "ANGLE (NVIDIA, ...)".
+ * Asked from a throwaway context, because antialiasing has to be decided before
+ * the real renderer is made. Empty if the browser will not say.
+ */
+const gpuName = (() => {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  } catch (e) { return ''; }
+})();
+/** True when there is no graphics card behind WebGL and the processor draws every pixel itself. */
+const softwareGL = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpuName);
+const renderer = new THREE.WebGLRenderer({ antialias: !mobile && !softwareGL, stencil: true, powerPreference: 'high-performance' });
+const MAX_PIXELS = 2560 * 1440;               // never shade more than this, even on a 4K screen
+let ratioCap = 1.5;                           // lowered by adaptQuality on slow machines
+/** Size the canvas for the window, the quality level and the pixel budget. */
+function sizeCanvas() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, ratioCap, Math.sqrt(MAX_PIXELS / (innerWidth * innerHeight))));
+  renderer.setSize(innerWidth, innerHeight);
+}
+sizeCanvas();
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;   // shadows are redrawn only when the view or sun moves (see placeSun)
@@ -749,9 +770,45 @@ function buildRoads(list) {
   }
 }
 
+// ---------------------------------------------------------------- instancing in chunks
+const chunks = [];   // {mesh, levels, hideAt}: see addChunks and updateChunks
+/**
+ * Draw many copies of one shape, split into square cells of the map so that cells
+ * outside the view (or outside the shadow area) are skipped, and distant cells use
+ * a simpler shape.
+ *   levels: [[geometry, from], ...] nearest first; each is used from that many metres away
+ *   items:  [[Matrix4, Color or null], ...]
+ *   opts:   cell size (m), hideAt distance (m), cast and receive shadows
+ */
+function addChunks(levels, mat, items, { cell = 250, hideAt = Infinity, cast = false, receive = false } = {}) {
+  const cells = new Map();
+  for (const it of items) {
+    const e = it[0].elements, k = key(Math.floor(e[12] / cell), Math.floor(e[14] / cell));
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(it);
+  }
+  for (const list of cells.values()) {
+    const mesh = new THREE.InstancedMesh(levels[0][0], mat, list.length);
+    list.forEach(([m, c], i) => { mesh.setMatrixAt(i, m); if (c) mesh.setColorAt(i, c); });
+    mesh.computeBoundingSphere();             // measured on the full shape, which contains the simpler ones
+    mesh.castShadow = cast; mesh.receiveShadow = receive;
+    scene.add(mesh);
+    chunks.push({ mesh, levels, hideAt });
+  }
+}
+/** Choose each chunk's level of detail from the distance to its nearest edge. */
+function updateChunks() {
+  for (const { mesh, levels, hideAt } of chunks) {
+    const d = camera.position.distanceTo(mesh.boundingSphere.center) - mesh.boundingSphere.radius;
+    mesh.visible = d < hideAt;
+    let k = levels.length - 1;
+    while (k > 0 && d < levels[k][1]) k--;
+    if (mesh.geometry !== levels[k][0]) mesh.geometry = levels[k][0];
+  }
+}
+
 /** Crown geometry for a broadleaf tree: a lumpy cluster of spheres with darker undersides. */
-function broadleafCrown() {
-  const parts = [[0, 5.6, 0, 3.1], [1.6, 5.0, 0.6, 2.2], [-1.4, 5.2, -0.8, 2.3], [0.3, 6.8, -0.5, 2.2], [-0.5, 4.6, 1.4, 2.0]];
+function broadleafCrown(parts = [[0, 5.6, 0, 3.1], [1.6, 5.0, 0.6, 2.2], [-1.4, 5.2, -0.8, 2.3], [0.3, 6.8, -0.5, 2.2], [-0.5, 4.6, 1.4, 2.0]]) {
   const geos = parts.map(([x, y, z, r]) => {
     const g = new THREE.IcosahedronGeometry(r, 0);
     const p = g.attributes.position;
@@ -765,9 +822,9 @@ function broadleafCrown() {
 }
 
 /** Crown geometry for a conifer: three stacked cones. */
-function coniferCrown() {
-  const geos = [[3.0, 5, 3.5], [2.3, 4.2, 6.2], [1.5, 3.4, 8.6]].map(([r, h, y]) => {
-    const g = new THREE.ConeGeometry(r, h, 8); g.translate(0, y, 0); return g;
+function coniferCrown(cones = [[3.0, 5, 3.5], [2.3, 4.2, 6.2], [1.5, 3.4, 8.6]], sides = 8) {
+  const geos = cones.map(([r, h, y]) => {
+    const g = new THREE.ConeGeometry(r, h, sides); g.translate(0, y, 0); return g;
   });
   return mergeShaded(geos, 1.5, 10.5);
 }
@@ -813,28 +870,27 @@ function buildTrees(mapped, areas) {
   if (spots.length > limit) spots.length = limit;
 
   const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 4, 6); trunkGeo.translate(0, 2, 0);
-  const crowns = [broadleafCrown(), coniferCrown()];
+  // full shape nearby, then simpler ones once a crown is about 20 and then 7 pixels wide
+  const crowns = [
+    [[broadleafCrown(), 0], [broadleafCrown([[0.5, 5.3, 0.3, 3.4], [-0.6, 6.0, -0.5, 3.2]]), 300], [broadleafCrown([[0, 5.6, 0, 3.7]]), 700]],
+    [[coniferCrown(), 0], [coniferCrown(undefined, 5), 300], [coniferCrown([[2.8, 9.3, 5.65]], 5), 700]]
+  ];
   const kinds = spots.map(() => Math.random() < 0.18 ? 1 : 0);
-  const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4d3b2a, roughness: 1 }), spots.length);
-  const crownMeshes = crowns.map((g, k) => new THREE.InstancedMesh(g,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.4 }), kinds.filter(x => x === k).length));
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
-  const n = [0, 0];
+  const trunks = [], crownItems = [[], []];
+  const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   spots.forEach(([x, y], i) => {
-    const k = rand(0.65, 1.45), kind = kinds[i];
+    const k = rand(0.65, 1.45), kind = kinds[i], m = new THREE.Matrix4(), c = new THREE.Color();
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(0, 6.28));
     m.compose(p.set(x, hAt(x, y), -y), q, s.set(k, k * rand(0.85, 1.25), k));
-    trunks.setMatrixAt(i, m);
-    const cm = crownMeshes[kind];
-    cm.setMatrixAt(n[kind], m);
+    trunks.push([m, null]);
     // December: broadleaf trees mix bare-ish browns with evergreen; conifers stay dark green
     if (kind === 1) c.setHSL(rand(0.3, 0.38), rand(0.3, 0.45), rand(0.16, 0.24));
     else c.setHSL(rand(0.17, 0.28), rand(0.25, 0.42), rand(0.2, 0.3));
-    cm.setColorAt(n[kind]++, c);
+    crownItems[kind].push([m, c]);
   });
-  trunks.castShadow = true;
-  for (const cm of crownMeshes) { cm.castShadow = cm.receiveShadow = true; scene.add(cm); }
-  scene.add(trunks);
+  addChunks([[trunkGeo, 0]], new THREE.MeshStandardMaterial({ color: 0x4d3b2a, roughness: 1 }), trunks, { hideAt: 600, cast: true });
+  const leaf = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.4 });
+  crownItems.forEach((items, k) => addChunks(crowns[k], leaf, items, { cast: true, receive: true }));
 }
 
 /** Street lamps along roads, every ~30 m on alternating sides. Heads glow at night. */
@@ -862,13 +918,10 @@ function buildLamps(roads) {
   if (spots.length > limit) spots.length = limit;
   const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 6, 5); poleGeo.translate(0, 3, 0);
   const headGeo = new THREE.BoxGeometry(0.35, 0.18, 0.7); headGeo.translate(0, 6, 0);
-  const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.6, metalness: 0.4 }), spots.length);
   lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xdedede, emissive: 0xffc77a, emissiveIntensity: 0 });
-  const heads = new THREE.InstancedMesh(headGeo, lampHeadMat, spots.length);
-  const m = new THREE.Matrix4();
-  spots.forEach(([x, y], i) => { m.makeTranslation(x, hAt(x, y), -y); poles.setMatrixAt(i, m); heads.setMatrixAt(i, m); });
-
-  scene.add(poles, heads);
+  const items = spots.map(([x, y]) => [new THREE.Matrix4().makeTranslation(x, hAt(x, y), -y), null]);
+  addChunks([[poleGeo, 0]], new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.6, metalness: 0.4 }), items, { hideAt: 500 });   // under a third of a pixel wide beyond this
+  addChunks([[headGeo, 0]], lampHeadMat, items, { cell: 400 });     // never hidden: they twinkle at night
 }
 
 /** Parked cars in car parks: rows aligned to the car park's longest side, about 65% full. */
@@ -893,17 +946,14 @@ function buildCars(areas) {
   }
   const body = new THREE.BoxGeometry(1.8, 0.75, 4.3); body.translate(0, 0.62, 0);
   const cabin = new THREE.BoxGeometry(1.6, 0.6, 2.3); cabin.translate(0, 1.27, -0.2);
-  const bm = new THREE.InstancedMesh(body, new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.5 }), cars.length);
-  const cm = new THREE.InstancedMesh(cabin, new THREE.MeshStandardMaterial({ color: 0x1c2228, roughness: 0.1, metalness: 0.2 }), cars.length);
   const palette = [0xf2f2f2, 0x1a1a1a, 0x9da3a8, 0x5b6066, 0x2a4a7a, 0x8a1f1f, 0x3c5a3c, 0xd0c9b8, 0x1f2f4a];
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
-  cars.forEach(([x, y, yaw], i) => {
-    m.compose(p.set(x, 0, -y), q.setFromAxisAngle(up, yaw), one);
-    bm.setMatrixAt(i, m); cm.setMatrixAt(i, m);
-    bm.setColorAt(i, c.setHex(palette[Math.floor(Math.random() * palette.length)]));
-  });
-
-  scene.add(bm, cm);
+  const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+  const items = cars.map(([x, y, yaw]) => [
+    new THREE.Matrix4().compose(p.set(x, 0, -y), q.setFromAxisAngle(up, yaw), one),
+    new THREE.Color(palette[Math.floor(Math.random() * palette.length)])
+  ]);
+  addChunks([[body, 0]], new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.5 }), items, { cell: 400 });
+  addChunks([[cabin, 0]], new THREE.MeshStandardMaterial({ color: 0x1c2228, roughness: 0.1, metalness: 0.2 }), items.map(([m]) => [m, null]), { cell: 400 });
 }
 
 /** True if map point (x, y) is inside (or within pad metres of) any building. */
@@ -1320,6 +1370,7 @@ const WEATHER = {   // sun strength, fog start/end (m), sky visible, grey sky co
   snow: { sun: 0.2, fog: [120, 1100], sky: false, grey: 0xd5dade }
 };
 const greyCol = new THREE.Color();
+let snowOn = false;                 // whether the snow colours are on the ground and roofs now
 /**
  * Layer the weather on top of the time of day: overcast skies hide the sun and
  * close the fog in; rain makes roads shiny; snow whitens grass and roofs.
@@ -1336,12 +1387,13 @@ function applyWeather(day) {
     hemi.intensity = 0.35 + 0.6 * day;   // flat, shadowless overcast light
   } else scene.background = null;
   const snowy = weather === 'snow';
-  for (const m of [...groundMats, ground.material, MAT.flat, MAT.slate, MAT.clay]) {
+  if (snowy !== snowOn) for (const m of [...groundMats, ground.material, MAT.flat, MAT.slate, MAT.clay]) {
     if (m.userData.map === undefined) { m.userData.map = m.map; m.userData.col = m.color.getHex(); }
     m.map = snowy ? null : m.userData.map;
     m.color.setHex(snowy ? 0xf3f5f7 : m.userData.col);
     m.needsUpdate = true;
   }
+  snowOn = snowy;
   for (const m of roadMats) m.roughness = weather === 'rain' ? 0.3 : 0.92;
   life?.setWeather(weather);
   document.querySelectorAll('#weather button').forEach(b => b.setAttribute('aria-pressed', b.dataset.w === weather));
@@ -1357,29 +1409,45 @@ function placeSun() {
   if (sc.right !== span) { sc.left = sc.bottom = -span; sc.right = sc.top = span; sc.updateProjectionMatrix(); }
   // redraw the shadow map only when the shadowed area or the sun has moved noticeably
   const moved = lastShadow.pos.distanceTo(sun.target.position), turned = lastShadow.dir.angleTo(sunDir);
-  if (moved > span * 0.03 || turned > 0.002 || Math.abs(lastShadow.span - span) > span * 0.05) {
+  // (and at most about eight times a second while the camera is moving)
+  const now = performance.now();
+  if (now - lastShadow.t > 120 && (moved > span * 0.03 || turned > 0.002 || Math.abs(lastShadow.span - span) > span * 0.05)) {
+    lastShadow.t = now;
     renderer.shadowMap.needsUpdate = true;
     lastShadow.pos.copy(sun.target.position); lastShadow.dir.copy(sunDir); lastShadow.span = span;
   }
 }
-const lastShadow = { pos: new THREE.Vector3(1e9, 0, 0), dir: new THREE.Vector3(), span: 0 };
+const lastShadow = { pos: new THREE.Vector3(1e9, 0, 0), dir: new THREE.Vector3(), span: 0, t: -1e9 };
 
 /**
- * Automatic quality: if the frame rate stays low, step down one notch every few
- * seconds: lower resolution, then smaller shadow map, then no shadows.
+ * Automatic quality: while the typical frame takes longer than 24 ms (below about
+ * 42 frames a second), step down one notch, about once a second. The median is used
+ * so that a single stall, or a hidden tab, does not count as a slow machine.
+ * The first notches are hard to see; shadows go only when nothing else was enough.
  */
-const perf = { frames: 0, t0: performance.now(), level: 0 };
+const QUALITY = [
+  () => { ratioCap = 1; sizeCanvas(); },
+  () => {
+    scene.traverse(o => { for (const m of [o.material].flat()) if (m?.bumpMap) { m.bumpMap = null; m.needsUpdate = true; } });
+    sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; renderer.shadowMap.needsUpdate = true;
+  },
+  () => { ratioCap = 0.75; sizeCanvas(); },
+  () => { sun.castShadow = false; },
+  () => { ratioCap = 0.5; sizeCanvas(); }
+];
+const perf = { times: [], last: 0, level: 0, wait: 0 };
+function lowerQuality() { QUALITY[perf.level++](); }
 function adaptQuality() {
-  perf.frames++;
-  const el = performance.now() - perf.t0;
-  if (el < 3000) return;
-  const fps = perf.frames * 1000 / el;
-  perf.frames = 0; perf.t0 = performance.now();
-  if (document.hidden || fps >= 40 || perf.level >= 3) return;
-  perf.level++;
-  if (perf.level === 1) { pixelRatio = 1; renderer.setPixelRatio(1); }
-  else if (perf.level === 2) { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; renderer.shadowMap.needsUpdate = true; }
-  else if (perf.level === 3) { sun.castShadow = false; }
+  const now = performance.now(), ms = now - perf.last;
+  perf.last = now;
+  if (document.hidden || perf.level >= QUALITY.length) return;
+  if (perf.wait > 0) { perf.wait--; return; }      // let the last change settle
+  perf.times.push(ms);
+  const total = perf.times.reduce((a, t) => a + t, 0);
+  if (total < 1000 || perf.times.length < 4) return;
+  const median = perf.times.sort((a, b) => a - b)[perf.times.length >> 1];
+  perf.times = [];
+  if (median > 24) { lowerQuality(); perf.wait = 3; }
 }
 
 // ---------------------------------------------------------------- search UI
@@ -1432,6 +1500,7 @@ function toggle(btnId, panelId, force) {
 }
 $('tTime').addEventListener('click', () => toggle('tTime', 'timeBox'));
 $('tHelp').addEventListener('click', () => toggle(null, 'help'));
+$('slowOk').addEventListener('click', () => { $('slow').hidden = true; });
 $('helpOk').addEventListener('click', () => toggle(null, 'help', false));
 $('tFit').addEventListener('click', fitCampus);
 $('tLabels').addEventListener('click', () => {
@@ -1513,12 +1582,14 @@ renderer.domElement.addEventListener('pointerup', e => {
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  sizeCanvas();
+  labelView.elements[0] = NaN;               // labels need placing again
 });
 
 // ---------------------------------------------------------------- main loop
 const clock = new THREE.Clock();
-let skyTimer = 0;
+let skyTimer = 0, piazzaTimer = 0, mapTimer = 0;
+const labelView = new THREE.Matrix4().set(...Array(16).fill(NaN));   // camera view the labels were last placed for
 
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -1532,21 +1603,22 @@ function frame() {
   if (mode === 'fly') controls.update(); else stepWalker(dt);
   if ((skyTimer -= dt) <= 0) { updateSky(); skyTimer = 1; }
   placeSun();
-  if (waterMat) waterMat.bumpMap.offset.set(performance.now() * 0.000012, performance.now() * 0.000007);
+  if (waterMat?.bumpMap) waterMat.bumpMap.offset.set(performance.now() * 0.000012, performance.now() * 0.000007);
   life?.update(dt, camera, lastDay);
-  piazza?.update(lastDay);
+  if ((piazzaTimer -= dt) <= 0) { piazza?.update(lastDay); piazzaTimer = 0.5; }   // its screen and lights change slowly
   // Down in the Piazza the eye is below the upper ground level, where flat ground
   // layers could only ever be seen from underneath: hide them until we climb out.
   const below = camera.position.y < -0.02;
   if (below !== wasBelow) { wasBelow = below; for (const m of flatLayers) m.visible = !below; }
-  updateLabels();
-  drawMinimap();
+  updateChunks();
+  if (!labelView.equals(camera.matrixWorldInverse)) { updateLabels(); labelView.copy(camera.matrixWorldInverse); }
+  if ((mapTimer -= dt) <= 0) { drawMinimap(); mapTimer = 0.06; }
+  adaptQuality();                            // before drawing: resizing the canvas clears it
   renderer.render(scene, camera);
-  adaptQuality();
 }
 
 // test hook for the local headless-browser checks only
-if (location.hostname === '127.0.0.1') window.__wx = { get piazza() { return piazza; }, setMode, walker, flyTo, select, index, camera, controls, startAnim, enterClimbing, climb, renderer };
+if (location.hostname === '127.0.0.1') window.__wx = { scene, THREE, sun, sky, perf, lowerQuality, get piazza() { return piazza; }, setMode, walker, flyTo, select, index, camera, controls, startAnim, enterClimbing, climb, renderer };
 
 // ---------------------------------------------------------------- start
 async function start() {
@@ -1572,6 +1644,15 @@ async function start() {
     $('hour').value = chosenHour;
     updateSky();
     updateEnvironment(true);
+    // Draw order: ground layers from the top one down, then the sky, so the graphics
+    // card can skip every pixel already covered by a building, tree or road.
+    for (const o of scene.children) if (flatLayers.includes(o.material)) o.renderOrder = 3 + o.material.polygonOffsetUnits / 24;
+    sky.renderOrder = 4;
+    if (softwareGL) { while (perf.level < QUALITY.length) lowerQuality(); $('slow').hidden = false; }
+    $('gpu').textContent = gpuName || 'not reported by this browser';
+    loadMsg.textContent = 'Preparing the graphics';
+    updateChunks();
+    await renderer.compileAsync(scene, camera);   // now, rather than as stutters while exploring
     bar.style.width = '100%';
     $('loading').hidden = true;
     let seen = false;

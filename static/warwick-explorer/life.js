@@ -80,6 +80,7 @@ export function createLife(scene, roads, { mobile = false, near = 1300, heightAt
     coatMesh.setColorAt(i, c.setHex(coats[i % coats.length]));
     headMesh.setColorAt(i, c.setHex(skins[Math.floor(Math.random() * skins.length)]));
   }
+  const coatCols = coatMesh.instanceColor.array.slice(), headCols = headMesh.instanceColor.array.slice();
   for (const m of [coatMesh, headMesh, legMesh]) { m.castShadow = true; m.frustumCulled = false; scene.add(m); }
 
   // ---------------- vehicles: buses on main roads, cars everywhere
@@ -141,19 +142,28 @@ export function createLife(scene, roads, { mobile = false, near = 1300, heightAt
     update(dt, camera, day) {
       t += dt;
       const awake = Math.round(nPeople * (0.25 + 0.75 * day));
-      for (let i = 0; i < nPeople; i++) {
+      let n = 0;                                    // people drawn this frame, packed to the front of the buffers
+      for (let i = 0; i < awake; i++) {
         const w = people[i];
-        if (i >= awake) { m4.makeScale(0, 0, 0); coatMesh.setMatrixAt(i, m4); headMesh.setMatrixAt(i, m4); legMesh.setMatrixAt(i, m4); continue; }
         w.step(dt * (weather === 'rain' ? 1.35 : 1));
         w.pose(pose);
+        // someone further than FAR metres away is only a pixel or two tall: skip them
+        if (Math.hypot(pose.x - camera.position.x, camera.position.y, -pose.y - camera.position.z) > FAR) continue;
         const bob = Math.abs(Math.sin(t * 7 + i)) * 0.05;
         const g = heightAt(pose.x, pose.y);
         m4.compose(p.set(pose.x, g + bob, -pose.y), q.setFromAxisAngle(up, pose.heading), one);
-        coatMesh.setMatrixAt(i, m4); headMesh.setMatrixAt(i, m4);
+        coatMesh.setMatrixAt(n, m4); headMesh.setMatrixAt(n, m4);
         // legs scissor a little while walking
         m4.compose(p.set(pose.x, g, -pose.y), q.setFromAxisAngle(up, pose.heading), p2.set(1, 1, 0.6 + 0.4 * Math.abs(Math.sin(t * 7 + i))));
-        legMesh.setMatrixAt(i, m4);
+        legMesh.setMatrixAt(n, m4);
+        for (let k = 0; k < 3; k++) {
+          coatMesh.instanceColor.array[n * 3 + k] = coatCols[i * 3 + k];
+          headMesh.instanceColor.array[n * 3 + k] = headCols[i * 3 + k];
+        }
+        n++;
       }
+      for (const m of [coatMesh, headMesh, legMesh]) { m.count = n; m.visible = n > 0; }
+      coatMesh.instanceColor.needsUpdate = headMesh.instanceColor.needsUpdate = true;
       coatMesh.instanceMatrix.needsUpdate = headMesh.instanceMatrix.needsUpdate = legMesh.instanceMatrix.needsUpdate = true;
       let li = 0;
       const place = (v, meshes) => {
@@ -191,3 +201,4 @@ export function createLife(scene, roads, { mobile = false, near = 1300, heightAt
   };
 }
 const p2 = new THREE.Vector3();
+const FAR = 700;   // metres
