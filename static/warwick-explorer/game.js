@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three';
 import { createInterior } from './interior.js';
-import { HALLS, FOOD, GAME_SHOPS, FURNITURE, LECTURES, EGGS, LEVELS, QUESTS } from './game-data.js';
+import { HALLS, FOOD, GAME_SHOPS, FURNITURE, LECTURES, EGGS, LEVELS, QUESTS, STUDENTS, PUZZLES } from './game-data.js';
 
 const SAVE = 'wx-game';
 const $ = id => document.getElementById(id);
@@ -30,8 +30,8 @@ const hash = n => { const v = Math.sin(n * 91.7 + 13.1) * 43758.5453; return v -
 const mmss = s => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 
 const fresh = () => ({
-  v: 1, hall: null, coins: 20, xp: 0, energy: 100, bag: {}, owned: [], stamps: [], eggs: [], quest: 0, mute: false, day: '',
-  stats: { home: 0, pret: 0, coins: 0, lectures: 0, bestShift: 0, deliveries: 0, fed: 0, climbs: 0, grad: 0, sprint: 0 }
+  v: 1, hall: null, coins: 20, xp: 0, energy: 100, bag: {}, owned: [], stamps: [], eggs: [], quest: 0, qid: '', friends: {}, favour: null, mute: false, day: '',
+  stats: { home: 0, pret: 0, coins: 0, lectures: 0, bestShift: 0, deliveries: 0, fed: 0, climbs: 0, grad: 0, sprint: 0, favours: 0 }
 });
 
 export function createGame(ctx) {
@@ -47,11 +47,16 @@ export function createGame(ctx) {
       if (!d || d.v !== 1 || !HALLS.some(h => h.id === d.hall)) return false;
       const base = fresh();
       s = { ...base, ...d, stats: { ...base.stats, ...d.stats } };
-      s.quest = clamp(s.quest | 0, 0, QUESTS.length);
+      // Quests are found by id, so adding one to the list never moves a saved game. The first
+      // version stored only a position in this order:
+      const FIRST = ['movein', 'breakfast', 'coins', 'lecture', 'shift', 'room', 'deliver', 'halls5', 'geese', 'climb', 'eggs3', 'halls14', 'xp', 'grad', 'end'];
+      const id = d.qid || FIRST[d.quest | 0], at = QUESTS.findIndex(q => q.id === id);
+      s.quest = at < 0 ? (id === 'end' ? QUESTS.length : 0) : at;
+      if (s.favour && (s.favour.type === 'race' || !STUDENTS.some(p => p.id === s.favour.from))) s.favour = null;   // a race cannot be paused
       return true;
     } catch (e) { return false; }
   }
-  const save = () => { try { localStorage.setItem(SAVE, JSON.stringify(s)); } catch (e) { /* storage may be blocked */ } };
+  const save = () => { s.qid = QUESTS[s.quest]?.id || 'end'; try { localStorage.setItem(SAVE, JSON.stringify(s)); } catch (e) { /* storage may be blocked */ } };
 
   // ---------------------------------------------------------------- sound: short synthesised notes
   let audio = null;
@@ -245,25 +250,28 @@ export function createGame(ctx) {
       if (!insideBuilding(x, y, 1)) geese.push({ x, y, hx: x, hy: y, yaw: hash(k) * 6.28, tx: x, ty: y, wait: hash(k) * 4, angry: 0, calm: 0, friend: 0 });
     }
   }
-  /** One goose as a single mesh with painted vertices, so the whole flock is one draw call. */
-  function gooseGeometry() {
+  /** Merge [geometry, colour] parts into one geometry with painted vertices, so it is one draw call. */
+  function painted(parts) {
     const pos = [], nor = [], col = [];
-    const add = (g, hex) => {
-      g = g.toNonIndexed(); const c = new THREE.Color(hex);
+    for (const [part, hex] of parts) {
+      const g = part.toNonIndexed(), c = new THREE.Color(hex);
       pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
       for (let i = 0; i < g.attributes.position.count; i++) col.push(c.r, c.g, c.b);
-    };
-    const body = new THREE.SphereGeometry(0.24, 10, 8); body.scale(0.85, 0.8, 1.5); body.translate(0, 0.42, 0); add(body, 0xc4b59d);
-    const tail = new THREE.ConeGeometry(0.13, 0.3, 6); tail.rotateX(-Math.PI / 2 + 0.3); tail.translate(0, 0.48, -0.42); add(tail, 0xf2efe8);
-    const neck = new THREE.CylinderGeometry(0.045, 0.075, 0.46, 7); neck.rotateX(0.18); neck.translate(0, 0.76, 0.3); add(neck, 0xa39480);
-    const head = new THREE.SphereGeometry(0.085, 8, 7); head.translate(0, 1.0, 0.36); add(head, 0xa39480);
-    const beak = new THREE.ConeGeometry(0.04, 0.14, 6); beak.rotateX(Math.PI / 2); beak.translate(0, 0.98, 0.48); add(beak, 0xf0872c);
-    for (const x of [-0.08, 0.08]) { const leg = new THREE.CylinderGeometry(0.018, 0.018, 0.26, 5); leg.translate(x, 0.13, 0); add(leg, 0xf0872c); }
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     return g;
   }
-  const gooseMesh = new THREE.InstancedMesh(gooseGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), Math.max(1, geese.length));
+  function gooseGeometry() {
+    const body = new THREE.SphereGeometry(0.24, 10, 8); body.scale(0.85, 0.8, 1.5); body.translate(0, 0.42, 0);
+    const tail = new THREE.ConeGeometry(0.13, 0.3, 6); tail.rotateX(-Math.PI / 2 + 0.3); tail.translate(0, 0.48, -0.42);
+    const neck = new THREE.CylinderGeometry(0.045, 0.075, 0.46, 7); neck.rotateX(0.18); neck.translate(0, 0.76, 0.3);
+    const head = new THREE.SphereGeometry(0.085, 8, 7); head.translate(0, 1.0, 0.36);
+    const beak = new THREE.ConeGeometry(0.04, 0.14, 6); beak.rotateX(Math.PI / 2); beak.translate(0, 0.98, 0.48);
+    const legs = [-0.08, 0.08].map(x => { const leg = new THREE.CylinderGeometry(0.018, 0.018, 0.26, 5); leg.translate(x, 0.13, 0); return [leg, 0xf0872c]; });
+    return painted([[body, 0xc4b59d], [tail, 0xf2efe8], [neck, 0xa39480], [head, 0xa39480], [beak, 0xf0872c], ...legs]);
+  }
+  const gooseMesh = new THREE.InstancedMesh(gooseGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, envMapIntensity: 1.6 }), Math.max(1, geese.length));
   gooseMesh.frustumCulled = false; gooseMesh.count = 0; scene.add(gooseMesh);
 
   // ---------------------------------------------------------------- the marker over the current goal
@@ -277,6 +285,7 @@ export function createGame(ctx) {
   /** Map point of the current goal, or null when the quest has no single place. */
   function goal() {
     if (job) return { x: job.door.x, y: job.door.y, door: job.door };
+    if (s.favour) return favourGoal();
     const t = QUESTS[s.quest]?.target(s); if (!t) return null;
     if (t === 'home') return doorOf('hall', s.hall);
     if (t.startsWith('shop:')) return doorOf('shop', t.slice(5));
@@ -285,7 +294,162 @@ export function createGame(ctx) {
     if (t === 'lecture') return QUESTS[s.quest].id === 'lecture' ? doorOf('lecture', 'zeeman') : near2(doors.filter(d => d.kind === 'lecture' && !(clock - lastPass[d.id] < REST)));
     if (t === 'hall') return near2(doors.filter(d => d.kind === 'hall' && !s.stamps.includes(d.id)));
     if (t === 'goose') return near2(geese);
+    if (t === 'student') return near2(students);
     return null;
+  }
+
+  // ---------------------------------------------------------------- students who ask for favours
+  /** A standing person as one mesh with painted vertices. */
+  function personGeometry({ coat, hair, skin }) {
+    const parts = [];
+    const add = (geo, hex, x, y, z) => { geo.translate(x, y, z); parts.push([geo, hex]); };
+    for (const x of [-0.1, 0.1]) add(new THREE.BoxGeometry(0.14, 0.82, 0.17), 0x2f3542, x, 0.41, 0);
+    const body = new THREE.CylinderGeometry(0.17, 0.23, 0.64, 12); body.scale(1, 1, 0.7); add(body, coat, 0, 1.12, 0);
+    for (const x of [-1, 1]) { const arm = new THREE.CylinderGeometry(0.05, 0.055, 0.58, 7); arm.rotateZ(x * 0.12); add(arm, coat, x * 0.25, 1.13, 0.02); add(new THREE.SphereGeometry(0.055, 7, 6), skin, x * 0.285, 0.82, 0.02); }
+    const head = new THREE.SphereGeometry(0.13, 14, 10); head.scale(1, 1.15, 1); add(head, skin, 0, 1.6, 0);
+    add(new THREE.SphereGeometry(0.142, 14, 10), hair, 0, 1.655, -0.03);
+    for (const x of [-0.045, 0.045]) add(new THREE.SphereGeometry(0.014, 6, 5), 0x111111, x, 1.61, 0.125);
+    add(new THREE.BoxGeometry(0.3, 0.42, 0.14), 0x3b3f4a, 0, 1.14, -0.2);     // rucksack
+    return painted(parts);
+  }
+  /** A round mark to float over a head: yellow "!" for a favour, green "✓" when you can finish one. */
+  function mark(sign, colour) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d');
+    x.fillStyle = colour; x.beginPath(); x.arc(64, 64, 58, 0, 7); x.fill();
+    x.fillStyle = '#1d1b22'; x.font = '800 90px Figtree, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(sign, 64, 70);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.SpriteMaterial({ map: t, fog: false });
+  }
+  const MARK = { ask: mark('!', '#ffd35c'), done: mark('✓', '#7ddc8f') };
+  /** A place name as it reads in a sentence: 'the Library', but 'Rootes'. */
+  const the = n => /^(Library|Department|Sports|Zeeman|Mathematical)/.test(n) ? 'the ' + n : n;
+  const students = [];
+  for (const p of STUDENTS) {
+    const [kind, id] = p.at.split(':'), d = doorOf(kind, id); if (!d) continue;
+    // beside the door rather than in front of it, on the first clear patch of ground
+    let spot = null;
+    for (const [out, side] of [[4, 4], [4, -4], [6, 5], [6, -5], [5, 3], [5, -3], [8, 3], [8, -3]]) {
+      const x = d.x + d.nx * out - d.ny * side, y = d.y + d.ny * out + d.nx * side;
+      if (!insideBuilding(x, y, 1) && Math.abs(hAt(x, y) - d.h) < 0.3) { spot = [x, y]; break; }
+    }
+    if (!spot) continue;
+    const mesh = new THREE.Mesh(personGeometry(p), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, envMapIntensity: 1.6 }));
+    const sprite = new THREE.Sprite(MARK.ask); sprite.scale.setScalar(0.42); sprite.position.y = 2.2; mesh.add(sprite);
+    mesh.position.set(spot[0], hAt(...spot), -spot[1]); mesh.rotation.y = Math.atan2(d.nx, -d.ny); scene.add(mesh);
+    students.push({ ...p, x: spot[0], y: spot[1], place: d.name, mesh, sprite, next: 0 });
+  }
+  const friendly = p => s.friends[p.id] || 0;
+  const student = id => students.find(p => p.id === id);
+  // the lost thing: one glowing parcel-sized box, moved to wherever it is needed
+  const lostMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0x4fc3f7, emissive: 0x0288d1, emissiveIntensity: 0.9 }));
+  lostMesh.visible = false; scene.add(lostMesh);
+
+  /** True when talking to p would finish the current favour. */
+  function ready(p) {
+    const f = s.favour; if (!f) return false;
+    if (f.type === 'message') return f.to === p.id;
+    return f.from === p.id && ((f.type === 'fetch' && s.bag[f.item] > 0) || (f.type === 'lost' && f.found));
+  }
+  /** Where the marker points for the current favour. */
+  function favourGoal() {
+    const f = s.favour, from = student(f.from);
+    if (f.type === 'message') return student(f.to);
+    if (f.type === 'race') return doors.find(d => d.kind + ':' + d.id === f.to);
+    if (f.type === 'lost') return f.found ? from : { x: f.ax, y: f.ay };
+    if (s.bag[f.item] > 0) return from;
+    return near2(doors.filter(d => d.kind === 'shop' && d.ref.menu.includes(f.item)));
+  }
+  /** Heads-up text for the current favour. */
+  function favourText() {
+    const f = s.favour, who = student(f.from).name;
+    return {
+      fetch: () => [`${FOOD[f.item].name} for ${who}`, s.bag[f.item] > 0 ? `Take it back to ${who}.` : 'Buy one at the marked shop.'],
+      lost: () => [`${who}’s ${f.thing}`, f.found ? `Take it back to ${who}.` : 'Look for a blue glow around the marker.'],
+      message: () => [`Message for ${student(f.to).name}`, `Pass on what ${who} told you.`],
+      race: () => [`Race: ${mmss(f.left)}`, `Get to ${f.name} on foot before ${who} does.`]
+    }[f.type]();
+  }
+  /** Make up the next favour for a student. Kinds take turns, so each person varies. */
+  function offerFavour(p) {
+    const n = friendly(p) + students.indexOf(p);
+    switch (['fetch', 'message', 'lost', 'puzzle', 'race'][n % 5]) {
+      case 'fetch': { const item = pick(p.likes); return { type: 'fetch', from: p.id, item, pay: FOOD[item].price + 10, say: `Could you get me something? I would love ${/^[aeiou]/i.test(FOOD[item].name) ? 'an' : 'a'} ${FOOD[item].name.toLowerCase()}. I will pay you back, with a bit extra.` }; }
+      case 'message': { const to = pick(students.filter(o => o !== p && Math.hypot(o.x - p.x, o.y - p.y) < 900)) || students.find(o => o !== p); return { type: 'message', from: p.id, to: to.id, pay: 10 + Math.round(Math.hypot(to.x - p.x, to.y - p.y) / 60), say: `My phone is dead. Can you find ${to.name} near ${the(to.place)} and say ${pick(['we moved the meeting to six', 'the group project is saved', 'I have the spare key', 'dinner is at ours tonight'])}?` }; }
+      case 'lost': {
+        const d = pick(doors.filter(o => o.kind !== 'shop' && o.h === 0 && Math.hypot(o.x - p.x, o.y - p.y) < 500 && Math.hypot(o.x - p.x, o.y - p.y) > 60)) || doors[0];
+        let x, y; for (let k = 0; k < 12; k++) { const a = Math.random() * 6.28, r = 7 + Math.random() * 8; [x, y] = freeSpotNear(d.x + d.nx * 9 + Math.cos(a) * r, d.y + d.ny * 9 + Math.sin(a) * r); if (!inWater(x, y) && hAt(x, y) === 0) break; }
+        return { type: 'lost', from: p.id, thing: p.lost, x, y, ax: d.x + d.nx * 9, ay: d.y + d.ny * 9, found: false, pay: 18, say: `I have lost my ${p.lost}. I had it outside ${the(d.name)}, so it must be around there. Would you look?` };
+      }
+      case 'puzzle': return { type: 'puzzle', from: p.id, q: pick(PUZZLES), pay: 10, say: 'Somebody set me a puzzle and it is driving me mad. Want a go?' };
+      default: {
+        const d = pick(doors.filter(o => ['lecture', 'library', 'grad', 'hall', 'climb'].includes(o.kind) && Math.hypot(o.x - p.x, o.y - p.y) < 450 && Math.hypot(o.x - p.x, o.y - p.y) > 100));
+        if (!d) return { type: 'puzzle', from: p.id, q: pick(PUZZLES), pay: 10, say: 'Quick puzzle while you are here?' };
+        // paths wind, so allow 1.5 times the straight line at a little under running speed
+        return { type: 'race', from: p.id, to: d.kind + ':' + d.id, name: the(d.name), left: Math.round(Math.hypot(d.x - p.x, d.y - p.y) * 1.5 / 5 + 8), pay: 20, say: `Race you to ${the(d.name)}. On foot, no bikes. Ready?` };
+      }
+    }
+  }
+  function finishFavour(line, speaker = student(s.favour.from)) {
+    const f = s.favour, p = student(f.from);
+    s.favour = null; lostMesh.visible = false; s.stats.favours++; s.friends[p.id] = friendly(p) + 1; p.next = clock + 90;
+    const now = friendly(p) === 3, pay = f.pay + (now ? 25 : 0);
+    SOUND.good(); earn(pay, now ? 45 : 20);
+    talkBox(speaker, `${line}${!now ? '' : speaker === p ? ' You are a proper friend, so here is something extra.' : ` ${p.name} calls you a proper friend now, so there is something extra.`}`, `<p><b>+${pay} coins, +${now ? 45 : 20} XP.</b></p><div class="gRow"><button class="primary" data-act="close">${now ? 'Any time' : 'No problem'}</button></div>`);
+    checkQuests();
+  }
+  function dropFavour(why) { s.favour = null; lostMesh.visible = false; save(); if (why) { SOUND.bad(); toast(why, 'bad'); } }
+  const talkBox = (p, say, rest, on) => open(`${X}<h2>${p.name}</h2><p class="gSmall">${p.course}${friendly(p) >= 3 ? ' · friend' : ''}</p><p class="gQ">“${say}”</p>${rest}`, on, { side: true });
+  function talk(p) {
+    const f = s.favour, bye = '<div class="gRow"><button class="primary" data-act="close">See you</button></div>';
+    if (ready(p)) {
+      if (f.type === 'fetch' && !--s.bag[f.item]) delete s.bag[f.item];
+      finishFavour({ fetch: 'You are a lifesaver. I was fading.', lost: 'You found it! I had looked everywhere.', message: `Thanks for coming to tell me. ${student(f.from).name} owes you one, so take this.` }[f.type], p);
+      return;
+    }
+    if (f?.from === p.id) { talkBox(p, 'Any luck yet? No rush. Well, a little rush.', '<div class="gRow"><button class="primary" data-act="close">Working on it</button><button data-act="drop">Sorry, I can’t</button></div>', { drop: () => { close(); dropFavour(); p.next = clock + 30; } }); return; }
+    if (f || job || clock < p.next) { talkBox(p, p.hello, (f || job ? '<p class="gSmall">Finish what you are doing first, and they may have a favour to ask.</p>' : '') + bye); return; }
+    const o = offerFavour(p);
+    talkBox(p, `${p.hello} ${o.say}`, '<div class="gRow"><button class="primary" data-act="yes">Sure</button><button data-act="close">Not now</button></div>', { yes: () => {
+      if (o.type === 'puzzle') { puzzle(p, o); return; }
+      s.favour = o; close(); save(); SOUND.buy();
+      if (o.type === 'lost') { lostMesh.position.set(o.x, hAt(o.x, o.y) + 0.35, -o.y); }
+      if (o.type === 'race') { if (getMode() === 'bike') setMode('walk', { x: walker.x, y: walker.y }); lastPos = [walker.x, walker.y]; toast(`Go! ${mmss(o.left)} to ${o.name}.`); }
+    } });
+  }
+  function puzzle(p, o, chosen = -1) {
+    const [q, options, answer, why] = o.q, shown = chosen >= 0;
+    if (shown && chosen === answer) { s.favour = o; finishFavour(`Of course! ${why}`); return; }
+    talkBox(p, q, `<ul class="gMenu">${options.map((t, i) => `<li><button data-act="a" data-arg="${i}" ${shown ? 'disabled' : ''} class="gKey ${shown && i === answer ? 'right' : shown && i === chosen ? 'wrong' : ''}"><i>${i + 1}</i><span><b>${t}</b></span></button></li>`).join('')}</ul>${shown ? `<p><b>Not quite.</b> ${why}</p><div class="gRow"><button class="primary" data-act="close">Good to know</button></div>` : ''}`,
+      { a: i => { if (+i !== answer) { SOUND.bad(); p.next = clock + 45; } puzzle(p, o, +i); } });
+  }
+  /** Each frame outdoors: turn nearby students to face you, update marks, races and lost things. */
+  function updateStudents(dt, moved) {
+    let close1 = null;
+    for (const p of students) {
+      const dx = walker.x - p.x, dy = walker.y - p.y, d = Math.hypot(dx, dy);
+      p.mesh.visible = d < 220; if (!p.mesh.visible) continue;
+      const m = ready(p) ? MARK.done : !s.favour && !job && clock >= p.next ? MARK.ask : null;
+      p.sprite.visible = !!m; if (m) { p.sprite.material = m; p.sprite.position.y = 2.2 + Math.sin(clock * 3) * 0.05; }
+      if (d < 7) { const to = Math.atan2(dx, -dy), a = Math.atan2(Math.sin(to - p.mesh.rotation.y), Math.cos(to - p.mesh.rotation.y)); p.mesh.rotation.y += a * Math.min(1, dt * 6); }
+      if (d < 3.2 && walker.level === 0 && (!close1 || d < close1.d)) close1 = { p, d };
+    }
+    const f = s.favour;
+    if (f?.type === 'lost') {
+      lostMesh.visible = !f.found;
+      if (!f.found) {
+        lostMesh.position.set(f.x, hAt(f.x, f.y) + 0.45 + Math.sin(clock * 2) * 0.06, -f.y); lostMesh.rotation.y = clock;
+        if (Math.hypot(walker.x - f.x, walker.y - f.y) < 1.8) { f.found = true; lostMesh.visible = false; SOUND.coin(); toast(`Found the ${f.thing}. Take it back to ${student(f.from).name}.`, 'win'); save(); }
+      }
+    } else lostMesh.visible = false;
+    if (f?.type === 'race') {
+      const g = favourGoal(), p = student(f.from);
+      if (moved > 20) dropFavour('Race off: no map jumps.');
+      else if (getMode() === 'bike') dropFavour('Race off: that was on foot only.');
+      else if (Math.hypot(walker.x - g.x, walker.y - g.y) < 6) { finishFavour('You are quick! I took a wrong turn, obviously.'); }
+      else if ((f.left -= dt) <= 0) { p.next = clock + 45; dropFavour(`${p.name} got there first.`); }
+    }
+    return close1?.p;
   }
 
   // ---------------------------------------------------------------- dialogs
@@ -341,12 +505,13 @@ export function createGame(ctx) {
   // ---- notebook: quests, passport, bag, clues
   function notebook(tab = 'quests') {
     if (tab === 'mute') { s.mute = !s.mute; save(); tab = 'quests'; }
-    const tabs = [['quests', 'Quests'], ['halls', 'Halls'], ['bag', 'Bag'], ['eggs', 'Eggs']];
+    const tabs = [['quests', 'Quests'], ['halls', 'Halls'], ['people', 'People'], ['bag', 'Bag'], ['eggs', 'Eggs']];
     const bag = Object.entries(s.bag).filter(([, n]) => n > 0);
     const body = {
       quests: () => `<ol class="gList">${QUESTS.slice(0, s.quest + 3).map((q, i) => `<li class="${i < s.quest ? 'done' : i === s.quest ? 'now' : ''}"><b>${i < s.quest ? '✓ ' : ''}${q.title}</b><span>${i <= s.quest ? q.text(s) : 'Finish the quests before it first.'}</span></li>`).join('')}</ol>
         <p class="gSmall">${plural(s.stats.coins, 'coin')} found · best shift ${s.stats.bestShift} served · ${plural(s.stats.lectures, 'lecture')} passed · ${s.stats.deliveries} delivered · <button class="gLink" data-act="mute">Sound: ${s.mute ? 'off' : 'on'}</button></p>`,
       halls: () => `<p>Go in through a hall's front door to stamp your passport: ${s.stamps.length} of ${HALLS.length}.</p><ul class="gList">${HALLS.map(h => `<li class="${s.stamps.includes(h.id) ? 'done' : ''}"><b><i class="gDot" style="background:${h.colour}"></i>${h.name}${s.stamps.includes(h.id) ? ' ✓' : ''}${h.id === s.hall ? ' (home)' : ''}</b><span>${h.area} · ${hallFacts(h)}</span></li>`).join('')}</ul>`,
+      people: () => `<p>Do three favours for someone and you become friends.</p><ul class="gList">${students.map(p => `<li class="${friendly(p) >= 3 ? 'done' : ''}"><b>${p.name}${friendly(p) >= 3 ? ' ✓ friend' : ''}</b><span>${p.course} · usually near ${the(p.place)} · ${plural(friendly(p), 'favour')}</span></li>`).join('')}</ul>`,
       bag: () => bag.length ? `<ul class="gMenu">${bag.map(([id, n]) => `<li><button data-act="eat" data-arg="${id}"><i>${FOOD[id].icon}</i><span><b>${FOOD[id].name} × ${n}</b><small>${effect(FOOD[id])}</small></span><em>Eat</em></button></li>`).join('')}</ul>` : '<p>Your bag is empty. Pret, the Co-op and the cafés sell food and drink.</p>',
       eggs: () => `<p>${plural(eggs.length, 'golden egg')} hidden around campus. You have found ${s.eggs.length}.</p><ul class="gList">${eggs.map(e => `<li class="${s.eggs.includes(e.i) ? 'done' : ''}"><b>${s.eggs.includes(e.i) ? '✓ ' + e.near : 'Clue ' + (e.i + 1)}</b><span>${e.clue}</span></li>`).join('')}</ul>`
     };
@@ -635,8 +800,8 @@ export function createGame(ctx) {
     put('gEnergyT', `${Math.round(s.energy)}%${boost > 0 ? ` · boost ${Math.ceil(boost)} s` : ''}`);
     $('gEnergy').style.width = s.energy + '%'; $('gEnergy').classList.toggle('low', s.energy < 25);
     const q = QUESTS[s.quest], flying = getMode() === 'fly';
-    put('gQuest', job ? `Deliver to ${job.door.name}: ${mmss(job.left)}` : q ? q.title : 'All quests done');
-    put('gQuestT', flying ? 'Game paused while you fly. Choose Walk or Bike to carry on.' : job ? 'Go in through the hall’s front door.' : q ? q.text(s) : 'Campus is yours. Keep exploring.');
+    put('gQuest', job ? `Deliver to ${job.door.name}: ${mmss(job.left)}` : s.favour ? favourText()[0] : q ? q.title : 'All quests done');
+    put('gQuestT', flying ? 'Game paused while you fly. Choose Walk or Bike to carry on.' : job ? 'Go in through the hall’s front door.' : s.favour ? favourText()[1] : q ? q.text(s) : 'Campus is yours. Keep exploring.');
     if (g) {
       const d = Math.hypot(g.x - walker.x, g.y - walker.y);
       // which way to turn, from the heading you face to the goal's bearing, in (-180, 180]
@@ -659,7 +824,7 @@ export function createGame(ctx) {
       const k = e.key.toLowerCase();
       if (modal) {
         if (k === 'escape' && !modal.sticky) close();
-        else if (quiz && /^[1-4]$/.test(k)) box.querySelector(`[data-act=answer][data-arg="${k - 1}"]:not(:disabled)`)?.click();
+        else if (/^[1-4]$/.test(k)) box.querySelector(`:is([data-act=answer],[data-act=a].gKey)[data-arg="${k - 1}"]:not(:disabled)`)?.click();
         return true;
       }
       if (!playing) return false;
@@ -708,7 +873,7 @@ export function createGame(ctx) {
       const g = goal();
       beam.visible = !!g && !flying;
       if (beam.visible) { const d = Math.hypot(g.x - walker.x, g.y - walker.y), out = g.nx ? 1.4 : 0; beam.position.set(g.x + (g.nx || 0) * out, 30 + (g.nx ? 4.4 : 0) + hAt(g.x, g.y), -(g.y + (g.ny || 0) * out)); beam.scale.set(1 + d / 160, 1, 1 + d / 160); beam.material.opacity = d < 6 ? 0.1 : 0.34; }
-      if (flying) { offer(null); coinMesh.count = gooseMesh.count = 0; if (job) endParcel(false, 'Parcel returned: no flying on a delivery.'); }
+      if (flying) { offer(null); coinMesh.count = gooseMesh.count = 0; lostMesh.visible = false; if (job) endParcel(false, 'Parcel returned: no flying on a delivery.'); if (s.favour?.type === 'race') dropFavour('Race off: no flying.'); }
       else if (!modal) {
         const moved = lastPos ? Math.hypot(walker.x - lastPos[0], walker.y - lastPos[1]) : 0;
         if (moved > 20) { if (job) endParcel(false, 'Parcel returned: no map jumps on a delivery.'); }
@@ -721,7 +886,8 @@ export function createGame(ctx) {
         lastPos = [walker.x, walker.y];
         if (job && (job.left -= dt) <= 0) endParcel(false, 'Too late: the parcel went back to the Co-op.');
         updateCoins(); updateEggs(dt);
-        const goose = updateGeese(dt);
+        const goose = updateGeese(dt), person = updateStudents(dt, moved);
+        if (modal) return;                                      // a race just finished
         // doors: walk right up to one to go in
         let act = null, away = true;
         for (const d of doors) {
@@ -735,14 +901,15 @@ export function createGame(ctx) {
           act ||= { text: label, run: () => enter(d) };
         }
         if (away) armed = true;
+        if (person) act = { text: `Talk to ${person.name}`, run: () => talk(person) };
         if (!act && goose && s.bag.oats > 0) act = { text: 'Feed the goose', run: () => feed(goose) };
         offer(act);
       } else offer(null);
-      if ((hudT -= dt) <= 0) { hud(g); hudT = 0.15; }
+      if ((hudT -= dt) <= 0) { hud(goal()); hudT = 0.15; }
     }
   };
   const put2 = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
   coinMesh.visible = eggMesh.visible = gooseMesh.visible = true; eggMesh.count = 0;
-  if (location.hostname === '127.0.0.1') api.debug = { get s() { return s; }, set s(v) { s = v; }, doors, coins, eggs, geese, room, enter, leave, begin, front, get modal() { return modal; }, get shift() { return shift; }, get job() { return job; }, checkQuests, startParcel };
+  if (location.hostname === '127.0.0.1') api.debug = { get s() { return s; }, set s(v) { s = v; }, doors, coins, eggs, geese, room, enter, leave, begin, front, get modal() { return modal; }, get shift() { return shift; }, get job() { return job; }, checkQuests, startParcel, students, talk, offerFavour, load, save };
   return api;
 }

@@ -180,6 +180,7 @@ export const QUESTS = [
   { id: 'shift', title: 'Part-time job', text: s => 'Work a shift at Pret and serve at least 4 customers.', target: () => 'shop:pret', done: s => s.stats.bestShift >= 4, coins: 15, xp: 30 },
   { id: 'room', title: 'Make it yours', text: s => `Buy things for your room at your desk: ${Math.min(3, s.owned.length)} of 3.`, target: () => 'home', done: s => s.owned.length >= 3, coins: 15, xp: 30 },
   { id: 'deliver', title: 'Special delivery', text: s => 'Pick up a parcel job at the Co-op and deliver it in time.', target: () => 'shop:coop', done: s => s.stats.deliveries > 0, coins: 20, xp: 30 },
+  { id: 'favour', title: 'New faces', text: s => 'Talk to a student with a yellow mark over their head, and do them a favour.', target: () => 'student', done: s => s.stats.favours > 0, coins: 20, xp: 30 },
   { id: 'halls5', title: 'Meet the neighbours', text: s => `Visit other halls for passport stamps: ${Math.min(5, s.stamps.length)} of 5.`, target: () => 'hall', done: s => s.stamps.length >= 5, coins: 25, xp: 40 },
   { id: 'geese', title: 'Make peace with a goose', text: s => 'Buy oats at the Co-op, then feed a goose. They live by the lakes.', target: s => s.bag.oats ? 'goose' : 'shop:coop', done: s => s.stats.fed > 0, coins: 20, xp: 40 },
   { id: 'climb', title: 'Reach the top', text: s => 'Finish any route on the climbing wall in the Sports and Wellness Hub.', target: () => 'climb', done: s => s.stats.climbs > 0, coins: 30, xp: 50 },
@@ -187,4 +188,34 @@ export const QUESTS = [
   { id: 'halls14', title: 'Hall passport', text: s => `Collect a stamp from every hall: ${s.stamps.length} of 14.`, target: () => 'hall', done: s => s.stamps.length >= 14, coins: 80, xp: 100 },
   { id: 'xp', title: 'Finals', text: s => `Reach 1,200 experience: ${s.xp.toLocaleString('en-GB')} so far. Lectures, shifts and deliveries all count.`, target: () => 'lecture', done: s => s.xp >= 1200, coins: 50, xp: 0 },
   { id: 'grad', title: 'Graduation day', text: s => 'Walk to Warwick Arts Centre, where the real ceremonies are held.', target: () => 'grad', done: s => s.stats.grad > 0, coins: 100, xp: 0 }
+];
+
+/**
+ * Students you can talk to. All of them are invented.
+ *   at:    the door (kind:id in game.js) they stand near
+ *   likes: things from FOOD they may ask you to fetch;  lost: what they tend to lose
+ */
+export const STUDENTS = [
+  { id: 'priya', name: 'Priya', course: 'Mathematics', at: 'library:library', coat: 0x5a4fcf, hair: 0x1a1210, skin: 0xb07a52, likes: ['latte', 'cookie'], lost: 'calculator', hello: 'I have been in there since eight. Is it still today?' },
+  { id: 'tom', name: 'Tom', course: 'Computer Science', at: 'lecture:dcs', coat: 0x2f8a5b, hair: 0x8c5a2f, skin: 0xf0c8a8, likes: ['energydrink', 'mealdeal'], lost: 'USB stick', hello: 'My code works. I have no idea why, so nobody touch it.' },
+  { id: 'amara', name: 'Amara', course: 'Law', at: 'lecture:oculus', coat: 0xb23a48, hair: 0x120d0b, skin: 0x6b4530, likes: ['americano', 'salad'], lost: 'notebook', hello: 'I have a moot this afternoon and I am completely calm. Completely.' },
+  { id: 'wei', name: 'Wei', course: 'Economics', at: 'lecture:wbs', coat: 0x1976d2, hair: 0x111111, skin: 0xe8bd94, likes: ['milktea', 'baguette'], lost: 'student card', hello: 'Internship applications are due soon. Ask me anything except how they are going.' },
+  { id: 'ellie', name: 'Ellie', course: 'Theatre Studies', at: 'grad:grad', coat: 0xe0a030, hair: 0xb5562b, skin: 0xf3d0b5, likes: ['hotchoc', 'cake'], lost: 'script', hello: 'We open on Friday. We have half a set and a very large hat.' },
+  { id: 'kofi', name: 'Kofi', course: 'Engineering', at: 'climb:climb', coat: 0x3a3d40, hair: 0x0f0c0b, skin: 0x5f3b27, likes: ['banana', 'wrap'], lost: 'chalk bag', hello: 'My forearms are finished. Best session all week.' },
+  { id: 'sofia', name: 'Sofia', course: 'Life Sciences', at: 'hall:arthurvick', coat: 0x00838f, hair: 0x4a2b1a, skin: 0xd9a57e, likes: ['tea', 'sandwich'], lost: 'water bottle', hello: 'The geese have a system, you know. I am writing it down.' },
+  { id: 'callum', name: 'Callum', course: 'History', at: 'hall:claycroft', coat: 0x7a4a26, hair: 0xc77b3b, skin: 0xf5d5bd, likes: ['soup', 'croissant'], lost: 'umbrella', hello: 'I walked to Tesco for milk and came back with everything but milk.' },
+  { id: 'noor', name: 'Noor', course: 'Physics', at: 'hall:sherbourne', coat: 0xc2185b, hair: 0x2a1a14, skin: 0xc98f68, likes: ['fruittea', 'jelly'], lost: 'lab goggles', hello: 'If I leave now I will be late. If I run I will be late and tired.' },
+  { id: 'jonas', name: 'Jonas', course: 'Statistics', at: 'hall:westwood', coat: 0x455a64, hair: 0xd8b26a, skin: 0xf0c8a8, likes: ['pasta', 'pizza'], lost: 'bike light', hello: 'It is a nice walk from here. That is what I tell myself every morning.' }
+];
+
+/** Puzzles students ask: [question, [options], index of the correct option, reason]. */
+export const PUZZLES = [
+  ['Knights always tell the truth and knaves always lie. A says: “B and I are both knaves.” What are they?', ['both knaves', 'A is a knave, B is a knight', 'A is a knight, B is a knave', 'both knights'], 1, 'A knight could not say it, so A is a knave. The claim is then false, so B is not a knave.'],
+  ['5 machines make 5 widgets in 5 minutes. How long do 100 machines take to make 100 widgets?', ['1 minute', '5 minutes', '20 minutes', '100 minutes'], 1, 'Each machine makes one widget in 5 minutes, and they all work at once.'],
+  ['A patch of lilies doubles in size every day and covers the lake on day 48. When did it cover half the lake?', ['day 12', 'day 24', 'day 47', 'day 46'], 2, 'It doubles overnight, so it was half the size one day earlier.'],
+  ['How many people guarantee that two of them were born in the same month?', ['12', '13', '24', '367'], 1, 'Pigeonhole principle: 13 people into 12 months.'],
+  ['A drawer holds 10 black and 10 blue socks. In the dark, how many must you take to be sure of a matching pair?', ['2', '3', '11', '12'], 1, 'With two colours, any three socks include two of the same colour.'],
+  ['10 people all shake hands with each other exactly once. How many handshakes is that?', ['45', '50', '90', '100'], 0, 'Each handshake is a pair of people, and C(10, 2) = 45.'],
+  ['How many squares of any size are there in a 3 by 3 grid?', ['9', '10', '13', '14'], 3, 'Nine 1 × 1, four 2 × 2 and one 3 × 3.'],
+  ['A bat and a ball cost £1.10 together. The bat costs £1 more than the ball. What does the ball cost?', ['1p', '5p', '10p', '15p'], 1, 'If the ball is 5p then the bat is £1.05, and together they cost £1.10.']
 ];
