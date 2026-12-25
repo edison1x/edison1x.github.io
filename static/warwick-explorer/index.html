@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Warwick Explorer</title>
-<meta name="description" content="A 3D model of the University of Warwick campus that you can fly over, walk or cycle through. Independent project built from OpenStreetMap data.">
+<meta name="description" content="A 3D model of the University of Warwick campus that you can fly over, walk or cycle through, with a student-life game: pick a hall, collect coins, visit Pret and graduate. Independent project built from OpenStreetMap data.">
 <meta property="og:title" content="Warwick Explorer">
 <meta property="og:description" content="Fly over, walk or cycle through a 3D model of the University of Warwick campus.">
 <meta property="og:type" content="website">
@@ -164,6 +164,7 @@ body.inside #minimap,body.inside #tourBox{display:none!important}
 }
 @media(prefers-reduced-motion:reduce){#bar i{transition:none}#hint{transition:none}}
 </style>
+<link rel="stylesheet" href="game.css">
 <script type="importmap">
 {"imports":{
   "three":"./vendor/three/build/three.module.js",
@@ -189,6 +190,7 @@ body.inside #minimap,body.inside #tourBox{display:none!important}
     <ul id="results"></ul>
   </div>
   <nav id="tools" class="panel">
+    <button id="gPlay" title="Play as a student">Play</button>
     <button id="tTour" aria-pressed="false" title="Guided tour">Tour</button>
     <button id="tTime" aria-pressed="false" title="Sky and time · T">Time</button>
     <button id="tMap" aria-pressed="true" title="Minimap">Map</button>
@@ -247,6 +249,7 @@ body.inside #minimap,body.inside #tourBox{display:none!important}
     <dt>Keys</dt><dd>1 Fly · 2 Walk · 3 Bike · T time · L labels · F whole campus · H help · Esc close</dd>
     <dt>Time</dt><dd>The sun follows live UK time by default. Slide it to see the campus at night with lit windows, and switch the weather.</dd>
     <dt>Tour</dt><dd>A guided tour of eleven landmarks with what each building is and its story.</dd>
+    <dt>Game</dt><dd>Press Play to pick a hall and live as a student. Walk up to a door to go in. E use what is in front of you · N notebook · B bag.</dd>
     <dt>Map</dt><dd>The minimap shows where you are. Tap it to jump somewhere.</dd>
   </dl>
   <p style="font-size:14px;color:var(--soft)">An independent project, not affiliated with the University of Warwick. Buildings, paths and green spaces come from OpenStreetMap. Heights are estimated where the map has none, so some buildings will look taller or shorter than in real life.</p>
@@ -288,6 +291,24 @@ body.inside #minimap,body.inside #tourBox{display:none!important}
   </div>
   <div id="cMsg" class="panel" hidden aria-live="polite"></div>
 </section>
+
+<!-- ---------- Game: display, prompts and dialogs (game.js, game.css) ---------- -->
+<section id="gHud" class="panel" hidden aria-label="Game">
+  <div class="gTop"><span id="gCoinBox"><span id="gCoins">0</span></span><span id="gLevel"></span></div>
+  <div class="gBar"><i id="gEnergy"></i></div>
+  <div class="gSub"><span>Energy</span><span id="gEnergyT"></span></div>
+  <div id="gQuestBox">
+    <div id="gQuest"></div>
+    <p id="gQuestT"></p>
+    <div id="gWay"><i id="gArrow"></i><span id="gDist"></span></div>
+  </div>
+  <div class="gBtns"><button id="gBook" title="Notebook · N">Notebook</button><button id="gBag" title="Bag · B">Bag</button></div>
+</section>
+<div id="gRoom" class="panel"><span id="gPlace"></span><button id="gLeave">Leave</button></div>
+<button id="gDo" hidden></button>
+<div id="gToasts" aria-live="polite"></div>
+<section id="gModal" class="panel" hidden role="dialog" aria-modal="true" aria-label="Game dialog"></section>
+<div id="gFade"></div>
 
 <div id="stick" hidden><div id="nub"></div></div>
 <div id="hint" class="panel" hidden></div>

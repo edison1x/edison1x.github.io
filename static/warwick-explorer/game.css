@@ -1,0 +1,96 @@
+/* Warwick Explorer game: heads-up display, dialogs and messages. Colours come from index.html. */
+#gHud{position:fixed;left:12px;top:86px;width:290px;padding:12px 14px}
+#gHud .gTop{display:flex;align-items:center;gap:10px}
+#gCoinBox{font-size:22px;font-weight:800;line-height:1.1;display:flex;align-items:center;gap:7px}
+#gCoinBox::before{content:"";width:18px;height:18px;border-radius:50%;background:#ffc62e;border:3px solid #d99400}
+#gLevel{color:var(--soft);font-size:14px;line-height:1.25;flex:1;text-align:right}
+.gBar{height:10px;border-radius:5px;background:light-dark(#e6e2dc,#3a3744);overflow:hidden;margin:8px 0 3px}
+#gEnergy{display:block;height:100%;width:100%;background:#2fa84f;transition:width .2s}
+#gEnergy.low{background:#e0a030}
+.gSub{display:flex;justify-content:space-between;font-size:14px;color:var(--soft)}
+#gQuestBox{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+#gQuest{font-weight:800;line-height:1.25}
+#gQuestT{font-size:14px;line-height:1.4;color:var(--soft);margin:2px 0 0}
+#gWay{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--accent);margin-top:4px}
+#gArrow{display:inline-block;width:0;height:0;border:8px solid transparent;border-bottom:15px solid var(--accent);border-top:0}
+#gHud .gBtns{display:flex;gap:6px;margin-top:8px}
+#gHud .gBtns button{flex:1;background:light-dark(#f1ede8,#33303c);font-weight:600}
+#gPlay{background:var(--accent);color:var(--accent-ink)}
+#gDo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom));padding:0 20px;min-height:50px;font-weight:800;background:var(--accent);color:var(--accent-ink);box-shadow:0 6px 24px rgba(0,0,0,.3);z-index:4;max-width:calc(100vw - 24px)}
+#gDo kbd{font:inherit;display:inline-block;background:rgba(255,255,255,.25);border-radius:6px;padding:0 8px;margin-right:4px}
+#gRoom{position:fixed;right:12px;top:12px;padding:6px 6px 6px 16px;display:none;align-items:center;gap:12px;font-weight:800;z-index:4}
+#gRoom button{background:light-dark(#f1ede8,#33303c);font-weight:600}
+#gModal{background:light-dark(#fff,#1c1a23);position:fixed;inset:0;margin:auto;width:min(620px,calc(100vw - 24px));height:fit-content;max-height:min(86vh,820px);overflow:auto;padding:20px 22px;z-index:7}
+#gModal.side{inset:auto 12px 12px auto;width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 96px)}
+#gModal h2{font-size:24px;line-height:1.1;margin:0 40px 8px 0}
+#gModal h3{font-size:16px;margin:14px 0 6px}
+#gModal p{margin:6px 0 10px}
+.gSmall{font-size:14px;color:var(--soft)}
+.gX{position:absolute;right:8px;top:8px;font-size:22px}
+.gRow{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.gRow button{background:light-dark(#f1ede8,#33303c);font-weight:600;flex:1 0 auto}
+.gRow button.primary{background:var(--accent);color:var(--accent-ink)}
+#gModal button:disabled{opacity:.45;cursor:default}
+.gFour button{flex:1 1 40%;font-size:24px;min-height:64px}
+.gBig{font-size:36px;font-weight:800;text-align:center}
+.gQ{font-size:18px;font-weight:600}
+.gHalls,.gMenu,.gList{list-style:none;margin:0;padding:0}
+.gHalls,.gMenu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#gModal.side .gMenu:not(.gTight){grid-template-columns:minmax(0,1fr)}
+.gHalls button,.gMenu button{width:100%;height:100%;text-align:left;display:flex;align-items:center;gap:10px;padding:9px 12px;background:light-dark(#f6f3ef,#2d2a35)}
+.gHalls button:hover,.gMenu button:not(:disabled):hover{background:light-dark(#ece6de,#3b3746)}
+.gHalls i{flex:none;width:12px;align-self:stretch;border-radius:6px}
+.gHalls span,.gMenu span{display:flex;flex-direction:column;line-height:1.3;flex:1}
+.gHalls small,.gMenu small{color:var(--soft);font-size:13px}
+.gMenu i{font-style:normal;font-size:22px;width:28px;text-align:center}
+.gMenu em{font-style:normal;font-weight:800;color:light-dark(#8a5a00,#ffd35c)}
+#gModal .gMenu .right{background:#1f7a3f;color:#fff;opacity:1}
+#gModal .gMenu .wrong{background:#b3362a;color:#fff;opacity:1}
+.gTabs{display:flex;gap:4px;margin-bottom:10px}
+.gTabs button{flex:1;font-weight:600;padding:0 6px;background:light-dark(#f1ede8,#33303c)}
+.gTabs button[aria-pressed=true]{background:var(--ink);color:light-dark(#fff,#1d1b22)}
+.gList li{padding:8px 0;border-top:1px solid var(--line);display:flex;flex-direction:column}
+.gList li span{font-size:14px;color:var(--soft)}
+.gList .now b{color:var(--accent)}
+.gList .done{opacity:.7}
+.gDot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px}
+.gLink{min-height:0;min-width:0;padding:0;text-decoration:underline}
+.gOrder{font-size:18px;line-height:1.5}
+.gOrder span{font-weight:800}.gOrder .got{opacity:.4;text-decoration:line-through}
+#gToasts{position:fixed;top:76px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;z-index:8;pointer-events:none;width:min(440px,calc(100vw - 24px))}
+.gToast{padding:9px 16px;font-weight:600;animation:gIn .2s ease-out}
+.gToast.win{border-left:5px solid #2fa84f}.gToast.bad{border-left:5px solid #d0402f}
+@keyframes gIn{from{opacity:0;transform:translateY(-8px)}}
+#gFade{position:fixed;inset:0;background:#0b0a10;opacity:0;pointer-events:none;z-index:5}
+#gFade.on{animation:gNap 1.8s ease-in-out}
+@keyframes gNap{40%,60%{opacity:1}}
+.gConfetti{position:fixed;top:-20px;width:10px;height:16px;z-index:9;pointer-events:none;animation:gFall 3.4s ease-in forwards}
+@keyframes gFall{to{transform:translateY(110vh) rotate(900deg)}}
+
+/* While playing: a slimmer title, and indoors only the game's own controls */
+body.playing #find h1,body.playing #gPlay{display:none}
+body.playing #hint{top:30%}
+body.indoors #top,body.indoors #modes,body.indoors #labels,body.indoors #card,body.indoors #timeBox,body.indoors #foot,body.indoors #minimap,body.indoors #tourBox,body.indoors #help,body.indoors #hint{display:none!important}
+body.indoors #gRoom{display:flex}
+body.indoors #gHud{top:12px}
+body.indoors #gDo{bottom:calc(28px + env(safe-area-inset-bottom))}
+body.inside #gHud,body.inside #gDo,body.inside #gToasts{display:none!important}
+body.gOpen #gDo{display:none}
+@media(min-width:701px){body.playing #results:not(:empty){position:relative;z-index:5}body.playing #find:focus-within{z-index:5;position:relative}}
+@media(max-width:700px){
+  body.playing.walking #find{display:none}
+  #gHud{top:70px;right:12px;width:auto;padding:8px 12px}
+  body:not(.walking) #gHud{top:134px}
+  #gQuestT{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  body.indoors #gHud{top:70px}
+  body.gOpen #gHud{display:none}
+  body.indoors #gQuestBox{display:none}
+  .gHalls,.gMenu:not(.gTight){grid-template-columns:minmax(0,1fr)}
+  #gModal{padding:16px}
+  #gModal.side{inset:auto 12px 12px 12px;width:auto;max-height:62vh}
+  #gToasts{top:auto;bottom:calc(230px + env(safe-area-inset-bottom))}
+  body.gOpen #gToasts{top:70px;bottom:auto}
+  #tools{width:100%;justify-content:space-between}#tools button{padding:0 7px;font-size:15px;min-width:0}
+  #gDo{bottom:calc(84px + env(safe-area-inset-bottom));left:auto;right:12px;transform:none;max-width:calc(100vw - 176px);line-height:1.2}
+}
+@media(prefers-reduced-motion:reduce){.gToast,#gFade.on{animation:none}#gEnergy{transition:none}}

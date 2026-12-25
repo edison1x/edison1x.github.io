@@ -20,6 +20,7 @@ import { makeTextures } from './textures.js';
 import { createClimbing } from './climb.js';
 import { createLife } from './life.js';
 import { createPiazza, SHOPS, PLACES } from './piazza.js';
+import { createGame } from './game.js';
 
 { // block scope so nothing leaks to window
 
@@ -306,6 +307,8 @@ const LOOK = {
 };
 /** Hall and building families matched by name, checked against Boar/Wikimedia photos (2026-12-24). */
 const LOOK_RULES = [
+  [/^Cryfield [1-3]$/, { style: 'brick', h: 10, roofForm: 'gabled' }],   // four storeys of red brick under a shallow gable (header photo at warwick.ac.uk .../residences/cryfield-standard)
+  [/^Arden$/, { style: 'brick', h: 8.6 }],                   // three storeys of red brick (header photo at warwick.ac.uk .../residences/westwood-en-suite)
   [/^Bluebell/, { style: 'taupe' }],                         // taupe brick, tall slot windows
   [/^Cryfield \d/, { style: 'brick' }],                      // red brick
   [/^Sherbourne/, { style: 'sherbourne' }],                  // red brick, grey bays, magenta panels
@@ -1031,7 +1034,8 @@ function buildLabels(data) {
   // the Piazza itself (the map origin) and named lakes
   labels.push({ item: PIAZZA_ITEM, pos: new THREE.Vector3(PIAZZA_ITEM.x, 3, -PIAZZA_ITEM.y), cls: '' });
   for (const it of index) if (it.kind === 'Lake or pond') labels.push({ item: it, pos: new THREE.Vector3(it.x, 3, -it.y), cls: 'water' });
-  labels.forEach((l, i) => html.push(`<div class="lab ${l.cls}" data-i="${i}">${esc(l.item.name)}</div>`));
+  for (const it of index) if (it.colour) labels.push({ item: it, pos: new THREE.Vector3(it.x, it.top + 5, -it.y), cls: 'hall', colour: it.colour });
+  labels.forEach((l, i) => html.push(`<div class="lab ${l.cls}" data-i="${i}"${l.colour ? ` style="background:${l.colour}"` : ''}>${esc(l.item.name)}</div>`));
   labelsEl.innerHTML = html.join('');
   labels.forEach((l, i) => { l.el = labelsEl.children[i]; });
   labelsEl.addEventListener('click', e => {
@@ -1111,6 +1115,7 @@ function select(item) {
 // ---------------------------------------------------------------- inside the Sports Hub
 const climb = createClimbing(renderer, {
   onExit() {
+    game?.climbed();
     document.body.classList.remove('inside');
     controls.enabled = mode === 'fly';
     clock.getDelta();
@@ -1151,6 +1156,7 @@ function fitCampus() {
 
 // ---------------------------------------------------------------- walk / bike
 let mode = 'fly';
+let game = null;                    // the student-life game (game.js), once campus is built
 const walker = { x: 0, y: -40, yaw: 0, pitch: 0, h: 0, level: 0, armed: true };   // level 1 = the Terrace Bar floor   // h: ground height under the walker   // map coords; yaw 0 = facing north
 const keys = new Set();
 const stick = { x: 0, y: 0 };
@@ -1166,6 +1172,7 @@ function freeSpotNear(x, y, minR = 0) {
 
 function setMode(m, at) {
   mode = m;
+  document.body.classList.toggle('walking', m !== 'fly');
   camera.near = m === 'fly' ? 1 : 0.25;   // close-up walking needs a nearer clip plane
   camera.updateProjectionMatrix();
   document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
@@ -1204,7 +1211,8 @@ function stepWalker(dt) {
   f += -stick.y; s += stick.x;
   const len = Math.hypot(f, s);
   if (len > 1) { f /= len; s /= len; }
-  const v = SPEED[mode] * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2.5 : 1) * dt;
+  const run = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && (game?.canRun() ?? true);
+  const v = SPEED[mode] * (run ? 2.5 : 1) * (game?.speed() ?? 1) * dt;
   // forward is along yaw (0 = north = +y in map coords)
   const dx = (Math.sin(walker.yaw) * f + Math.cos(walker.yaw) * s) * v;
   const dy = (Math.cos(walker.yaw) * f - Math.sin(walker.yaw) * s) * v;
@@ -1303,6 +1311,7 @@ function drawMinimap() {
   if (!mapBase || mapEl.hidden || climb.active) return;
   const S = mapEl.width, k = S / (2 * MAP_R);
   mapCtx.drawImage(mapBase, 0, 0, S, S);
+  game?.drawMap(mapCtx, x => (x + MAP_R) * k, y => (MAP_R - y) * k);
   const px = mode === 'fly' ? controls.target.x : walker.x, py = mode === 'fly' ? -controls.target.z : walker.y;
   const yaw = mode === 'fly' ? Math.atan2(controls.target.x - camera.position.x, -(controls.target.z - camera.position.z)) : walker.yaw;
   const x = (px + MAP_R) * k, y = (MAP_R - py) * k;
@@ -1521,6 +1530,7 @@ document.querySelectorAll('#modes button').forEach(b => b.addEventListener('clic
 addEventListener('keydown', e => {
   if (e.target === q || climb.active) return;
   keys.add(e.code);
+  if (game?.key(e)) return;
   const k = e.key.toLowerCase();
   if (k === '1') setMode('fly'); else if (k === '2') setMode('walk'); else if (k === '3') setMode('bike');
   else if (k === 't') toggle('tTime', 'timeBox');
@@ -1538,21 +1548,24 @@ addEventListener('blur', () => keys.clear());
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 let down = null;
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (climb.active) return;
+  if (climb.active || game?.paused) return;
   down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, id: e.pointerId };
   if (mode !== 'fly') renderer.domElement.setPointerCapture(e.pointerId);
 });
 renderer.domElement.addEventListener('pointermove', e => {
   if (!down || mode === 'fly' || e.pointerId !== down.id) return;
-  walker.yaw += (e.clientX - down.lx) * 0.004;
-  walker.pitch = clamp(walker.pitch - (e.clientY - down.ly) * 0.004, -1.2, 1.2);
+  if (game?.inside) game.look(e.clientX - down.lx, e.clientY - down.ly);
+  else {
+    walker.yaw += (e.clientX - down.lx) * 0.004;
+    walker.pitch = clamp(walker.pitch - (e.clientY - down.ly) * 0.004, -1.2, 1.2);
+  }
   down.lx = e.clientX; down.ly = e.clientY;
 });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!down || climb.active) return;
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
   down = null;
-  if (moved > 6) return;
+  if (moved > 6 || game?.inside) return;
   ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObjects(Object.values(meshes), false)[0];
@@ -1595,13 +1608,16 @@ const labelView = new THREE.Matrix4().set(...Array(16).fill(NaN));   // camera v
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
   if (climb.active) { climb.update(dt); climb.render(); return; }
+  if (game?.inside) { game.update(dt); return; }      // indoors the game draws its own room
   if (anim) {
     const t = clamp((performance.now() - anim.t0) / anim.dur, 0, 1), e = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
     camera.position.lerpVectors(anim.fromPos, anim.toPos, e);
     controls.target.lerpVectors(anim.fromTar, anim.toTar, e);
     if (t >= 1) anim = null;
   }
-  if (mode === 'fly') controls.update(); else stepWalker(dt);
+  if (mode === 'fly') controls.update(); else if (!game?.paused) stepWalker(dt);
+  game?.update(dt);
+  if (game?.inside) return;                           // just walked through a door
   if ((skyTimer -= dt) <= 0) { updateSky(); skyTimer = 1; }
   placeSun();
   if (waterMat?.bumpMap) waterMat.bumpMap.offset.set(performance.now() * 0.000012, performance.now() * 0.000007);
@@ -1619,7 +1635,7 @@ function frame() {
 }
 
 // test hook for the local headless-browser checks only
-if (location.hostname === '127.0.0.1') window.__wx = { scene, THREE, sun, sky, perf, lowerQuality, get piazza() { return piazza; }, setMode, walker, flyTo, select, index, camera, controls, startAnim, enterClimbing, climb, renderer };
+if (location.hostname === '127.0.0.1') window.__wx = { get game() { return game; }, scene, THREE, sun, sky, perf, lowerQuality, get piazza() { return piazza; }, setMode, walker, flyTo, select, index, camera, controls, startAnim, enterClimbing, climb, renderer };
 
 // ---------------------------------------------------------------- start
 async function start() {
@@ -1639,8 +1655,20 @@ async function start() {
     buildCars(data.a);
     life = createLife(scene, data.r, { mobile, heightAt: hAt });
     buildMinimap(data);
-    scene.traverse(o => { const m = o.material; if (m?.isMeshStandardMaterial && !envMats.includes(m)) { m.userData.env = m.envMapIntensity; envMats.push(m); } });
     buildIndex(data);
+    game = createGame({
+      scene, renderer, walker, keys, stick, buildings: B, roads: data.r, areas: data.a, index, piazza, hAt, insideBuilding, freeSpotNear,
+      setMode, getMode: () => mode, select, enterClimbing, mobile, refreshSky: () => { updateSky(); clock.getDelta(); },
+      /** If it is dark, move the clock to late morning so the game can be seen. True if it did. */
+      daylight() {
+        if (lastDay > 0.5) return false;
+        live = false; chosenHour = 11; $('hour').value = 11; $('live').setAttribute('aria-pressed', false); updateSky();
+        return true;
+      }
+    });
+    for (const it of game.hallItems()) index.push(it);
+    index.sort((a, b) => a.name.localeCompare(b.name));
+    scene.traverse(o => { const m = o.material; if (m?.isMeshStandardMaterial && !envMats.includes(m)) { m.userData.env = m.envMapIntensity; envMats.push(m); } });
     buildLabels(data);
     $('hour').value = chosenHour;
     updateSky();
@@ -1656,9 +1684,7 @@ async function start() {
     await renderer.compileAsync(scene, camera);   // now, rather than as stutters while exploring
     bar.style.width = '100%';
     $('loading').hidden = true;
-    let seen = false;
-    try { seen = localStorage.getItem('wx-help') === '1'; localStorage.setItem('wx-help', '1'); } catch (e) { /* storage may be blocked */ }
-    if (!seen) toggle(null, 'help', true);
+    game.welcome();
     renderer.setAnimationLoop(frame);
   } catch (err) {
     loadMsg.textContent = 'Could not load the campus: ' + err.message;
