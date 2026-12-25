@@ -306,6 +306,7 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
 
   // ---- retaining walls: red brick with coping; glazed shopfronts where the edge is a building
   const pickables = [], signMats = [];
+  let PLAZA_RING = null;   // the paved upper plaza, set below
   const brick = new Quads(), fronts = new Quads(), blocks = new Quads(), railEdges = [];
   for (const ring of pits) {
     const ccw = signedArea(ring) > 0;
@@ -318,7 +319,7 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
       if (ring === PIAZZA && i === 0) { blocks.wall(a, b, -DROP, 2.2, 2, 2); continue; }   // SU cream blockwork (Jidong)
       if (isBuilding(mx, my)) { fronts.wall(a, b, -DROP, 0, 8, DROP); continue; }
       brick.wall(a, b, -DROP, 0.12, 3, DROP + 0.12);
-      if (ring === PIAZZA) railEdges.push([a, b]);
+      if (ring === PIAZZA && (a[1] + b[1]) / 2 < -36) railEdges.push([a, b]);   // north edges get seating walls instead
     }
   }
   const shopTex = TEX.facade.shop;
@@ -416,25 +417,48 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
     facePlane([64.5, -25.7], [79.1, -26.5], 11.8, frontMat);          // north face beside the tower
 
     // the orange-brown tower with the pink SU roundel, at the corner over the Piazza
-    const towerTex = canvasTex(512, 1024, (c, W, H) => {
+    const towerTex = canvasTex(704, 1024, (c, W, H) => {
       const r = seeded(31); c.fillStyle = '#b8743f'; c.fillRect(0, 0, W, H);
       for (let y = 0; y < H; y += 12) for (let x = (y / 12 % 2) * 14 - 28; x < W; x += 28) {
         const k = 0.9 + r() * 0.15; c.fillStyle = `rgb(${196 * k | 0},${126 * k | 0},${70 * k | 0})`; c.fillRect(x + 1, y + 1, 26, 10);
       }
-      c.fillStyle = '#e0457b'; c.beginPath(); c.arc(W / 2, 150, 115, 0, 7); c.fill();          // SU roundel
-      c.fillStyle = '#fff'; c.font = '800 120px sans-serif'; c.textAlign = 'center'; c.fillText('SU', W / 2, 192);
-      c.fillStyle = '#e0457b'; c.fillRect(W * 0.12, 330, W * 0.76, 230);                      // pink poster banner
-      c.fillStyle = '#f6d7e3'; for (let i = 0; i < 4; i++) c.fillRect(W * 0.17 + i * W * 0.17, 430, W * 0.12, 100);
-      c.fillStyle = '#1e252c'; for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) c.fillRect(W * 0.2 + i * W * 0.22, 640 + j * 110, W * 0.12, 80);   // small windows
-      c.fillStyle = '#1e252c'; for (let i = 0; i < 3; i++) c.fillRect(W * 0.18 + i * W * 0.24, 880, W * 0.14, 144);  // dark doors below
+      c.fillStyle = '#e0457b'; c.beginPath(); c.arc(W * 0.5, 120, 92, 0, 7); c.fill();          // SU roundel near the top
+      c.fillStyle = '#fff'; c.font = '800 96px sans-serif'; c.textAlign = 'center'; c.fillText('SU', W * 0.5, 154);
+      c.fillStyle = '#e0457b'; c.fillRect(W * 0.08, 250, W * 0.84, 210);                      // pink banner with faces
+      c.fillStyle = '#fff'; c.font = '600 26px sans-serif'; c.fillText('Your Officers', W * 0.5, 290);
+      c.fillStyle = '#f6d7e3'; for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) c.fillRect(W * 0.15 + i * W * 0.19, 310 + j * 72, W * 0.13, 62);
+      c.fillStyle = '#1e252c'; for (let j = 0; j < 3; j++) for (let i = 0; i < 2; i++) c.fillRect(W * 0.3 + i * W * 0.26, 520 + j * 105, W * 0.12, 70);   // small windows
+      c.fillStyle = '#1e252c'; for (let i = 0; i < 3; i++) c.fillRect(W * 0.16 + i * W * 0.26, 860, W * 0.16, 164);  // dark doors below
     }, false);
     const brickOrange = new THREE.MeshStandardMaterial({ color: 0xb8743f, roughness: 0.9 });
     const towerFace = new THREE.MeshStandardMaterial({ map: towerTex, roughness: 0.85 });
-    const tw = 6.5, td = 1.6, th = 14.5;
+    const tw = 9, td = 1.6, th = 13;                                  // wide, only just above the SU roof (11.8 m)
     const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), [brickOrange, brickOrange, brickOrange, brickOrange, towerFace, brickOrange]);
     tower.position.set(61.3, th / 2, -(-25.6 + td / 2 - 0.3));      // flush with the north wall, a little proud
     tower.lookAt(61.3, th / 2, -(-25.6 + 10));                       // +z face (the roundel) faces north
     tower.castShadow = true; group.add(tower);
+
+    // the tall pale slab tower that rises behind the SU's sloping roof (Boar photo 2010 and Street View)
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(7, 19, 4.5), new THREE.MeshStandardMaterial({ map: TEX.facade.block ? TEX.facade.block.c : null, color: 0xe4dccb, roughness: 0.9 }));
+    slab.position.set(64, 9.5, 48); slab.castShadow = true; group.add(slab);
+
+    // low red-brick seating walls with pale caps round the top of the Piazza, where people sit
+    const seat = new Quads(), caps = [], H = 0.5;
+    const along = (pts) => { for (let k = 0; k + 1 < pts.length; k++) {
+      const a = pts[k], b = pts[k + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
+      seat.wall(a, b, 0, H, 3, H);
+      const g = new THREE.BoxGeometry(0.42, 0.07, L + 0.02); g.rotateY(yawOf(b[0] - a[0], b[1] - a[1]));
+      g.translate((a[0] + b[0]) / 2, H + 0.035, -(a[1] + b[1]) / 2); caps.push(g);
+    } };
+    const arc = []; for (let k = 0; k <= 24; k++) { const t = Math.PI * k / 24, r = TIERS.r1 + 0.25; arc.push([STAGE.x + r * Math.cos(t), STAGE.y + r * Math.sin(t)]); }
+    along(arc);
+    const seatMat = new THREE.MeshStandardMaterial({ map: brickWall(H), roughness: 0.95, side: THREE.DoubleSide });
+    const seatMesh = new THREE.Mesh(seat.geometry(), seatMat), capMesh = new THREE.Mesh(merge(caps), new THREE.MeshStandardMaterial({ color: 0xd9d3c6, roughness: 0.8 }));
+    seatMesh.castShadow = capMesh.castShadow = true; group.add(seatMesh, capMesh);
+    // a dark concrete cube seat by the paving edge, as in the photo
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 2.0), new THREE.MeshStandardMaterial({ color: 0x5e6063, roughness: 0.9 }));
+    cube.position.set(27, 0.45, 24); group.add(cube);
+    PLAZA_RING = PLAZA;
   }
 
   // ---- light railings along the top of the brick walls: posts every 1.5 m, two rails
@@ -774,7 +798,8 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
     poles.castShadow = true;
     group.add(poles, heads);
 
-    const treeSpots = [22, 58, 122, 158].map(a => [STAGE.x + 12.6 * Math.cos(a * deg), STAGE.y + 12.6 * Math.sin(a * deg)]);
+    // no trees round the top of the amphitheatre: Street View (Sept 2026) shows open paving there
+    const treeSpots = [];
     for (let y = -42; y > -76; y -= 7) treeSpots.push([25.8, y]);
     const ok = treeSpots.filter(([x, y]) => !isBuilding(x, y));
     const trunk = new THREE.CylinderGeometry(0.1, 0.14, 2.6, 6); trunk.translate(0, 1.3, 0);
@@ -868,6 +893,8 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
 
   return {
     heightAt,
+    /** True where the ground must stay free of trees: the paved upper plaza and the sunken Piazza. */
+    treeFree(x, y) { return (PLAZA_RING && inRing(x, y, PLAZA_RING)) || pits.some(r => inRing(x, y, r)); },
     /** Centre of Curiositea's doors and the outward normal, for tours and tests. */
     cafeDoor: { x: (DOOR.a[0] + DOOR.b[0]) / 2, y: (DOOR.a[1] + DOOR.b[1]) / 2, nx: sign.nx, ny: sign.ny },
     /** Floor height at (x, y) on a level: 0 is the Piazza and ground, 1 the Terrace Bar floor. */

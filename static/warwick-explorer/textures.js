@@ -428,6 +428,19 @@ function westwood(seed = 103) {
   return { ...finish(P), TW: 6, TH: 6, bump: 1.0 };
 }
 
+/**
+ * Plain pale cream render with only a high band of small windows: the SU main
+ * hall's walls seen over the Piazza (Street View, Sept 2026). 6 m x 6 m.
+ */
+function suhall(seed = 107) {
+  const P = painter(), r = rng(seed);
+  P.rect(0, 0, S, S, { c: '#e6e0d2', r: 0.85, b: 0.5 });
+  P.noise(0.04, seed, 3); P.streaks(0.06, seed);
+  for (let x = 0; x < S; x += 128) P.rect(x, 0, 3, S, { c: 'rgba(0,0,0,0.07)', b: 0.4 });   // panel joints
+  for (let i = 0; i < 4; i++) windowAt(P, r, i * 128 + 34, 40, 60, 48, { frame: '#3a3d42', glass: '#24303a', sill: null, bars: 0, lit: 0.4, deep: 0.2 });
+  return { ...finish(P), TW: 6, TH: 6, bump: 0.6 };
+}
+
 // ------------------------------------------------------------------ roofs
 
 /** Overlapping roof tiles or slates in rows. kind 'slate' (grey) or 'clay' (red-brown). 4 m x 4 m. */
@@ -550,7 +563,7 @@ export function makeTextures() {
   return {
     facade: { brick: brick(), render: render(), tile: tile(), concrete: concrete(), glass: glass(), metal: metal(), shop: shopfront(), terracotta: terracotta(),
       block: block(), buff: buff(), whiterender: whiterender(), punched: punched(), ribbon: ribbon(), palebrick: palebrick(), cladding: cladding(),
-      taupe: palebrick(97, '#a8957f', '#8f8172'), greyribbon: ribbon(101, '#b4b7b6'), blanktile: blanktile(), libribbon: ribbon(105, '#cdcac0'), westwood: westwood(), sherbourne: sherbourne() },
+      taupe: palebrick(97, '#a8957f', '#8f8172'), greyribbon: ribbon(101, '#b4b7b6'), blanktile: blanktile(), libribbon: ribbon(105, '#cdcac0'), westwood: westwood(), suhall: suhall(), sherbourne: sherbourne() },
     roof: { slate: roofTiles('slate'), clay: roofTiles('clay', 24), flat: flatRoof(), seam: seamRoof(), timber: timber() },
     ground: { grass: grass(), asphalt: asphalt(), cycle: asphalt(47, '#7a4a40'), parking: asphalt(53, '#5a5b5c'), paving: paving(), road: roadMarked(), ripples: ripples() }
   };

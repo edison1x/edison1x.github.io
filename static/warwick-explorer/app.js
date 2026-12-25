@@ -269,7 +269,7 @@ controls.screenSpacePanning = false;
 // ---------------------------------------------------------------- materials
 /** Floor height per facade style, matching tools/export.py. */
 const FLOOR = { brick: 2.8, render: 3.0, tile: 3.8, concrete: 3.8, glass: 4.2, metal: 4.0, terracotta: 4.2,
-  block: 3.8, buff: 3.5, whiterender: 3.5, punched: 3.8, ribbon: 3.8, palebrick: 3.8, cladding: 3.5, taupe: 3.0, sherbourne: 3.0, greyribbon: 3.8, blanktile: 5, libribbon: 3.8, westwood: 3.0 };
+  block: 3.8, buff: 3.5, whiterender: 3.5, punched: 3.8, ribbon: 3.8, palebrick: 3.8, cladding: 3.5, taupe: 3.0, sherbourne: 3.0, greyribbon: 3.8, blanktile: 5, libribbon: 3.8, westwood: 3.0, suhall: 6 };
 
 /**
  * Researched looks for landmarks, overriding the guesses made from map data:
@@ -295,7 +295,7 @@ const LOOK = {
   'Ramphal Building': { style: 'whiterender' },                 // white render with brown floor bands (Boar 2013)
   'Department of Computer Science': { style: 'glass' },         // glazed front with a grey drum
   'Warwick Business School': { style: 'palebrick' },            // pale grey brick, tall slot windows, dark drum (Boar 2020)
-  'Warwick Students Union': { style: 'block', roofForm: 'hipped' },   // big dark sloping roof seen from the Piazza (Boar 2014, 2019)                 // cream blockwork, dark glazing (Boar 2023 Jidong photo)
+  'Warwick Students Union': { style: 'suhall', roofForm: 'hipped' },  // plain pale walls under a dark sloping roof (Street View 2026, Boar 2014)
   'SUHQ': { style: 'buff' },                                    // buff brick with white panels (Boar 2013)
   'Physics': { style: 'ribbon' },                               // ribbon windows, sand spandrels (Boar 2013)
   'Physical Sciences': { style: 'ribbon' },
