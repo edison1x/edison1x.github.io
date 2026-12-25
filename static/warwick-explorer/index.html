@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Warwick Explorer</title>
+<meta name="description" content="A 3D model of the University of Warwick campus that you can fly over, walk or cycle through. Independent project built from OpenStreetMap data.">
+<meta property="og:title" content="Warwick Explorer">
+<meta property="og:description" content="Fly over, walk or cycle through a 3D model of the University of Warwick campus.">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+/* ---------- Theme: frosted panels over a full-screen 3D scene ---------- */
+:root{color-scheme:light dark;
+  --panel:light-dark(rgba(255,255,255,.88),rgba(24,22,30,.86));
+  --ink:light-dark(#1d1b22,#f2f0f5);
+  --soft:light-dark(#5d5866,#b9b3c4);
+  --line:light-dark(rgba(0,0,0,.1),rgba(255,255,255,.12));
+  --accent:#e4572e; --accent-ink:#fff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#9fb6c9;color:var(--ink);
+  font:16px/1.5 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none}
+canvas{display:block;touch-action:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px;min-width:44px;border-radius:12px;padding:0 14px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.panel{background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid var(--line);border-radius:18px;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+#scene{position:fixed;inset:0}
+
+/* ---------- Top bar: title + search, tools ---------- */
+#top{position:fixed;left:12px;right:12px;top:12px;display:flex;gap:10px;align-items:flex-start;pointer-events:none}
+#top>*{pointer-events:auto}
+#find{flex:0 1 420px;padding:6px}
+#find h1{font-size:20px;line-height:1.05;margin:6px 10px 8px;font-weight:800;letter-spacing:-.01em}
+#find h1 small{display:block;font-size:13px;font-weight:400;color:var(--soft);margin-top:3px}
+#q{width:100%;font-size:16px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:light-dark(#fff,#2a2733);-webkit-user-select:text;user-select:text}
+#results{list-style:none;margin:6px 0 0;padding:0;max-height:46vh;overflow:auto}
+#results li button{width:100%;text-align:left;display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 12px}
+#results li button:hover,#results li button.on{background:light-dark(#f1ede8,#33303c)}
+#results small{color:var(--soft);font-size:13px;white-space:nowrap}
+#tools{margin-left:auto;display:flex;gap:4px;padding:4px}
+#tools button{font-weight:600}
+#tools button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+
+/* ---------- Bottom: mode switch ---------- */
+#modes{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:4px;padding:5px}
+#modes button{font-weight:600;padding:0 18px}
+#modes button[aria-pressed=true]{background:var(--ink);color:light-dark(#fff,#1d1b22)}
+
+/* ---------- Sky & time panel ---------- */
+#timeBox{position:fixed;right:12px;top:76px;width:300px;padding:14px 16px}
+#timeBox h2,#card h2,#help h2{font-size:20px;line-height:1.1;margin:0 0 6px}
+#clock{font-size:32px;font-weight:800;line-height:1.1}
+#sunInfo{color:var(--soft);font-size:14px;margin-bottom:8px}
+#hour{width:100%;accent-color:var(--accent);height:30px}
+#live{background:light-dark(#f1ede8,#33303c);margin-top:6px}
+#live[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+
+/* ---------- Building card ---------- */
+#card{position:fixed;right:12px;bottom:84px;width:min(360px,calc(100vw - 24px));padding:16px 18px}
+#card .kind{color:var(--accent);font-weight:600;font-size:14px;margin:0 0 2px}
+#card p{margin:6px 0}
+#card .facts{color:var(--soft);font-size:14px}
+#card .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+#card .row button{background:light-dark(#f1ede8,#33303c);font-weight:600}
+#card .row button.primary{background:var(--accent);color:var(--accent-ink)}
+#cardClose{position:absolute;right:6px;top:6px;font-size:22px;line-height:1}
+
+/* ---------- Help ---------- */
+#help{position:fixed;inset:0;margin:auto;width:min(520px,calc(100vw - 24px));height:fit-content;max-height:86vh;overflow:auto;padding:20px 22px}
+#help dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:10px 0}
+#help dt{font-weight:600;white-space:nowrap}
+#help dd{margin:0;color:var(--soft)}
+#help .row{display:flex;justify-content:flex-end}
+#help .row button{background:var(--accent);color:var(--accent-ink);font-weight:600}
+
+/* ---------- Floating labels ---------- */
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;left:0;top:0;transform:translate(-50%,-100%);white-space:nowrap;font-size:13px;font-weight:600;
+  padding:3px 8px;border-radius:8px;background:rgba(20,18,26,.72);color:#fff;pointer-events:auto;cursor:pointer;will-change:transform}
+.lab.water{background:rgba(20,70,110,.72)}
+.lab::after{content:"";position:absolute;left:50%;bottom:-5px;margin-left:-5px;border:5px solid transparent;border-bottom:0;border-top-color:rgba(20,18,26,.72)}
+.lab.water::after{border-top-color:rgba(20,70,110,.72)}
+
+/* ---------- Joystick for touch walking ---------- */
+#stick{position:fixed;left:22px;bottom:calc(84px + env(safe-area-inset-bottom));width:120px;height:120px;border-radius:50%;
+  background:rgba(255,255,255,.22);border:2px solid rgba(255,255,255,.5);touch-action:none}
+#nub{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(255,255,255,.85)}
+
+/* ---------- Loading and footer ---------- */
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#1b2a24;color:#f2f0f5;z-index:9}
+#loading div{width:min(320px,80vw);text-align:center}
+#loading h1{font-size:40px;line-height:1.05;margin:0 0 6px;font-weight:800}
+#bar{height:6px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden;margin:16px 0 8px}
+#bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+#loadMsg{font-size:14px;opacity:.8}
+#foot{position:fixed;left:12px;bottom:calc(8px + env(safe-area-inset-bottom));font-size:13px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6);max-width:260px;line-height:1.3}
+#foot a{color:#fff}
+#hint{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);padding:10px 16px;font-weight:600;pointer-events:none;transition:opacity .5s}
+/* ---------- Inside: climbing wall ---------- */
+body.inside #top,body.inside #modes,body.inside #labels,body.inside #card,body.inside #timeBox,body.inside #foot,body.inside #stick,body.inside #hint,body.inside #help{display:none!important}
+#climbUI{position:fixed;inset:0;pointer-events:none}
+#climbUI>*{pointer-events:auto}
+#cTop{position:absolute;left:12px;top:12px;right:12px;max-width:560px;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px 10px 16px}
+#cTop h1{font-size:20px;line-height:1.1;margin:0;font-weight:800}
+#cTop h1 small{display:block;font-size:13px;font-weight:400;color:var(--soft);margin-top:3px}
+#cTop button{background:var(--accent);color:var(--accent-ink);font-weight:600;white-space:nowrap}
+#cRoutes{position:absolute;left:12px;bottom:12px;width:min(380px,calc(100vw - 24px));max-height:calc(100vh - 110px);overflow:auto;padding:14px 12px}
+#cRoutes h2{font-size:18px;margin:0 6px 6px}
+#cRoutes p{font-size:14px;color:var(--soft);margin:8px 6px 0}
+#routeList{list-style:none;margin:0;padding:0}
+#routeList button{width:100%;display:flex;gap:12px;align-items:center;text-align:left;padding:6px 8px}
+#routeList button:hover{background:light-dark(#f1ede8,#33303c)}
+#routeList i{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.8);box-shadow:0 0 0 1px rgba(0,0,0,.2)}
+#routeList span{display:flex;flex-direction:column;line-height:1.25;flex:1}
+#routeList small{color:var(--soft);font-size:13px}
+#routeList .zone button{flex-direction:column;align-items:flex-start;gap:0;margin-top:8px;border-top:1px solid var(--line);border-radius:0 0 12px 12px;padding-top:10px}
+#routeList .zone b{font-size:16px}
+#routeList .zone small{font-size:13px;line-height:1.35}
+#hClip{background:#2f6fd6!important;color:#fff}
+#hClip:disabled{opacity:.45;cursor:default}
+#routeList .best{color:var(--accent);font-weight:600;white-space:nowrap}
+#cHud{position:absolute;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));margin:auto;max-width:560px;padding:12px 14px}
+#hName{font-weight:800;font-size:17px}
+#hPump{height:12px;border-radius:6px;background:light-dark(#e6e2dc,#3a3744);overflow:hidden;margin:8px 0 4px}
+#hPump i{display:block;height:100%;width:0;background:#2fa84f;transition:width .15s}
+#hInfo{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--soft);flex-wrap:wrap}
+#cHud .row{display:flex;gap:8px;margin-top:10px}
+#cHud .row button{flex:1;background:light-dark(#f1ede8,#33303c);font-weight:600}
+#hShake{background:var(--accent)!important;color:var(--accent-ink);touch-action:none}
+#hShake[aria-pressed=true]{filter:brightness(.85)}
+#cMsg{position:absolute;left:50%;top:96px;transform:translateX(-50%);padding:10px 16px;text-align:center;max-width:calc(100vw - 24px)}
+@media(prefers-reduced-motion:reduce){#hPump i{transition:none}}
+/* ---------- Weather, tour, minimap ---------- */
+#weather{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:10px}
+#weather button{background:light-dark(#f1ede8,#33303c);font-weight:600;padding:0 6px}
+#weather button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+#tourBox{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));width:min(560px,calc(100vw - 24px));padding:14px 18px}
+#tourBox h2{font-size:22px;line-height:1.1;margin:0 0 6px}
+#tourStep{color:var(--accent);font-weight:600;font-size:14px;margin:0 0 2px}
+#tourNote{margin:0 0 6px}
+#tourBox .row{display:flex;gap:8px}
+#tourBox .row button{flex:1;background:light-dark(#f1ede8,#33303c);font-weight:600}
+#tourBox .row button.primary{background:var(--accent);color:var(--accent-ink)}
+#tourBox button:disabled{opacity:.4}
+#minimap{position:fixed;left:12px;bottom:calc(52px + env(safe-area-inset-bottom));width:180px;height:180px;border-radius:14px;border:2px solid rgba(255,255,255,.85);box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:crosshair}
+body.inside #minimap,body.inside #tourBox{display:none!important}
+@media(max-width:700px){#minimap{width:130px;height:130px;left:auto;right:12px;top:auto;bottom:calc(84px + env(safe-area-inset-bottom))}#tourBox{bottom:calc(76px + env(safe-area-inset-bottom))}}
+[hidden]{display:none!important}
+
+@media(max-width:700px){
+  #find h1 small{display:none}
+  #top{flex-wrap:wrap}#find{flex:1 1 100%}#tools{margin-left:0}#tools button{padding:0 10px}
+  #timeBox{top:auto;bottom:84px;left:12px;right:12px;width:auto}
+  #card{bottom:84px}
+  #foot{display:none}
+}
+@media(prefers-reduced-motion:reduce){#bar i{transition:none}#hint{transition:none}}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"./vendor/three/build/three.module.js",
+  "three/addons/":"./vendor/three/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="loading"><div>
+  <h1>Warwick Explorer</h1>
+  <div>Building the campus…</div>
+  <div id="bar"><i></i></div>
+  <div id="loadMsg">Downloading map data</div>
+</div></div>
+
+<div id="scene"></div>
+<div id="labels"></div>
+
+<header id="top">
+  <div id="find" class="panel">
+    <h1>Warwick Explorer<small>Fly, walk or cycle around the University of Warwick campus</small></h1>
+    <input id="q" type="search" placeholder="Find a building, café or hall…" autocomplete="off" aria-label="Find a campus location">
+    <ul id="results"></ul>
+  </div>
+  <nav id="tools" class="panel">
+    <button id="tTour" aria-pressed="false" title="Guided tour">Tour</button>
+    <button id="tTime" aria-pressed="false" title="Sky and time · T">Time</button>
+    <button id="tMap" aria-pressed="true" title="Minimap">Map</button>
+    <button id="tLabels" aria-pressed="true" title="Landmark labels · L">Labels</button>
+    <button id="tFit" title="Whole campus · F">Campus</button>
+    <button id="tHelp" title="Help · H">Help</button>
+  </nav>
+</header>
+
+<section id="timeBox" class="panel" hidden>
+  <h2>Sky and time</h2>
+  <div id="clock">--:--</div>
+  <div id="sunInfo">UK time</div>
+  <input id="hour" type="range" min="0" max="24" step="0.05" aria-label="Time of day">
+  <button id="live" aria-pressed="true">Live UK time</button>
+  <div id="weather" role="group" aria-label="Weather">
+    <button data-w="clear" aria-pressed="true">Clear</button>
+    <button data-w="cloudy" aria-pressed="false">Cloudy</button>
+    <button data-w="rain" aria-pressed="false">Rain</button>
+    <button data-w="snow" aria-pressed="false">Snow</button>
+  </div>
+</section>
+
+<section id="tourBox" class="panel" hidden aria-live="polite">
+  <p id="tourStep"></p>
+  <h2 id="tourName"></h2>
+  <p id="tourNote"></p>
+  <div class="row">
+    <button id="tourBack">Back</button>
+    <button class="primary" id="tourNext">Next</button>
+    <button id="tourEnd">End tour</button>
+  </div>
+</section>
+
+<canvas id="minimap" width="360" height="360" aria-label="Minimap: tap to go there"></canvas>
+
+<section id="card" class="panel" hidden aria-live="polite">
+  <button id="cardClose" aria-label="Close">×</button>
+  <p class="kind" id="cKind"></p>
+  <h2 id="cName"></h2>
+  <p id="cDesc"></p>
+  <p class="facts" id="cFacts"></p>
+  <div class="row">
+    <button class="primary" id="cWalk">Walk here</button>
+    <button id="cFly">Fly to</button>
+    <button class="primary" id="cInside" hidden>Go inside: climbing wall</button>
+  </div>
+</section>
+
+<section id="help" class="panel" hidden role="dialog" aria-label="Help">
+  <h2>How to explore</h2>
+  <p>Pick a mode at the bottom of the screen. Tap or click any building to see what it is, or search for one at the top.</p>
+  <dl>
+    <dt>Fly</dt><dd>Drag to pan, right-drag or two fingers to rotate and tilt, scroll or pinch to zoom.</dd>
+    <dt>Walk / Bike</dt><dd>W A S D or arrow keys to move, drag to look around, Shift to run. On a phone, use the joystick.</dd>
+    <dt>Keys</dt><dd>1 Fly · 2 Walk · 3 Bike · T time · L labels · F whole campus · H help · Esc close</dd>
+    <dt>Time</dt><dd>The sun follows live UK time by default. Slide it to see the campus at night with lit windows, and switch the weather.</dd>
+    <dt>Tour</dt><dd>A guided tour of eleven landmarks with what each building is and its story.</dd>
+    <dt>Map</dt><dd>The minimap shows where you are. Tap it to jump somewhere.</dd>
+  </dl>
+  <p style="font-size:14px;color:var(--soft)">An independent project, not affiliated with the University of Warwick. Buildings, paths and green spaces come from OpenStreetMap. Heights are estimated where the map has none, so some buildings will look taller or shorter than in real life.</p>
+  <div class="row"><button id="helpOk">Start exploring</button></div>
+</section>
+
+<nav id="modes" class="panel" aria-label="Movement mode">
+  <button data-mode="fly" aria-pressed="true">Fly</button>
+  <button data-mode="walk" aria-pressed="false">Walk</button>
+  <button data-mode="bike" aria-pressed="false">Bike</button>
+</nav>
+
+<section id="climbUI" hidden>
+  <div id="cTop" class="panel">
+    <h1>Climbing wall<small>Sports and Wellness Hub · auto-belays, lead wall and bouldering</small></h1>
+    <button id="cExit">Back to campus</button>
+  </div>
+  <div id="cRoutes" class="panel">
+    <h2>Pick a route</h2>
+    <ul id="routeList"></ul>
+    <p>Tap the glowing holds of your colour to move a hand; your feet follow. Steep walls and small holds pump your arms faster. Hold Shake out (or Space) on a big hold to recover. On lead, press Clip (or C) when a quickdraw glows. Tap a zone name to look at it; drag to look around.</p>
+  </div>
+  <div id="cHud" class="panel" hidden>
+    <div id="hName"></div>
+    <div id="hPump"><i></i></div>
+    <div id="hInfo"><span id="hPumpTxt">Feeling fresh</span><span id="hStats"></span></div>
+    <div class="row">
+      <button id="hShake" aria-pressed="false">Shake out</button>
+      <button id="hClip" hidden>Clip</button>
+      <button id="hLetGo">Let go</button>
+      <button id="hRoutes">Routes</button>
+    </div>
+  </div>
+  <div id="cMsg" class="panel" hidden aria-live="polite"></div>
+</section>
+
+<div id="stick" hidden><div id="nub"></div></div>
+<div id="hint" class="panel" hidden></div>
+<div id="foot">Independent project · Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
