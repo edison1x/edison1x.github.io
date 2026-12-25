@@ -365,6 +365,78 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
     group.add(frame, glassD, mat, signMesh);
   }
 
+  // ---- the paved upper plaza between University Road and the Piazza, and the SU's north front.
+  // From Google Street View (Sept 2026, sent by Edison): wide grey-beige concrete block paving,
+  // the SU's white front with two ribbon-window bands over a glazed ground floor with pink
+  // pillars and a pink "Warwick Students' Union" fascia, and an orange-brown tower with the
+  // pink SU roundel. Kept cheap: one paving mesh, two textured planes and one box.
+  {
+    const pavers = canvasTex(512, 512, (c, W, H) => {
+      const r = seeded(29); c.fillStyle = '#8f8a82'; c.fillRect(0, 0, W, H);
+      const bw = 26, bh = 13;                                   // 0.2 m x 0.1 m blocks on a 4 m tile
+      for (let y = 0, row = 0; y < H; y += bh, row++) for (let x = (row % 2) * bw / 2 - bw; x < W; x += bw) {
+        const k = 0.9 + r() * 0.14; c.fillStyle = `rgb(${190 * k | 0},${184 * k | 0},${172 * k | 0})`; c.fillRect(x + 0.7, y + 0.7, bw - 1.4, bh - 1.4);
+      }
+    });
+    const PLAZA = [[20, -3], [50, 5], [63, -3], [72.6, -10.2], [72.2, -22.5], [58, -25.2], [57.5, -30.2], [52, -31.2], [30, -31], [20, -25]];
+    const pm = new THREE.MeshStandardMaterial({ map: pavers, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    pm.stencilWrite = true; pm.stencilRef = 1; pm.stencilFunc = THREE.NotEqualStencilFunc;
+    pm.stencilFail = pm.stencilZFail = pm.stencilZPass = THREE.KeepStencilOp;
+    const plaza = new THREE.Mesh(flatShape([PLAZA], 0.03, 4), pm);
+    plaza.receiveShadow = true; group.add(plaza);
+
+    // white front with ribbon windows, glazed ground floor, pink pillars and fascia
+    const front = canvasTex(1024, 1024, (c, W, H) => {
+      const m = W / 12.3;                                       // px per metre across, 12.3 m wide
+      const yOf = h => H - h * (H / 11.8);
+      c.fillStyle = '#e9ebea'; c.fillRect(0, 0, W, H);
+      for (let x = 0; x < W; x += m * 1.5) { c.fillStyle = 'rgba(0,0,0,0.06)'; c.fillRect(x, 0, 2, H); }
+      for (const [h0, h1] of [[4.6, 6.6], [8.0, 10.0]]) {          // two ribbon bands
+        c.fillStyle = '#2b3640'; c.fillRect(0, yOf(h1), W, yOf(h0) - yOf(h1));
+        c.fillStyle = 'rgba(190,210,230,0.18)'; c.fillRect(0, yOf(h1), W, (yOf(h0) - yOf(h1)) * 0.4);
+        c.fillStyle = '#d9dcdc'; for (let x = 0; x < W; x += m * 1.2) c.fillRect(x, yOf(h1), 5, yOf(h0) - yOf(h1));
+      }
+      c.fillStyle = '#26303a'; c.fillRect(0, yOf(3.4), W, yOf(0) - yOf(3.4));   // glazed ground floor
+      c.fillStyle = 'rgba(255,225,180,0.15)'; c.fillRect(0, yOf(3.4), W, yOf(0) - yOf(3.4));
+      c.fillStyle = '#e0457b'; c.fillRect(0, yOf(4.1), W, yOf(3.4) - yOf(4.1));    // pink fascia
+      c.fillStyle = '#fff'; c.font = `600 ${m * 0.45 | 0}px sans-serif`; c.textAlign = 'center';
+      c.fillText("Warwick Students' Union", W * 0.45, yOf(3.62));
+      for (const t of [0.12, 0.3, 0.62, 0.8]) { c.fillStyle = '#e0457b'; c.fillRect(W * t, yOf(3.4), m * 0.35, yOf(0) - yOf(3.4)); }   // pink pillars
+    }, false);
+    const frontMat = new THREE.MeshStandardMaterial({ map: front, roughness: 0.6 });
+    const facePlane = (a, b, h, mat) => {
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      let nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
+      if (isBuilding(mx + nx * 0.5, my + ny * 0.5)) { nx = -nx; ny = -ny; }   // outward
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(L, h), mat);
+      m.position.set(mx + nx * 0.06, h / 2, -(my + ny * 0.06)); m.lookAt(mx + nx, h / 2, -(my + ny));
+      group.add(m); return { nx, ny };
+    };
+    facePlane([72.4, -22.5], [73.1, -10.2], 11.8, frontMat);          // west face of the north wing
+    facePlane([64.5, -25.7], [79.1, -26.5], 11.8, frontMat);          // north face beside the tower
+
+    // the orange-brown tower with the pink SU roundel, at the corner over the Piazza
+    const towerTex = canvasTex(512, 1024, (c, W, H) => {
+      const r = seeded(31); c.fillStyle = '#b8743f'; c.fillRect(0, 0, W, H);
+      for (let y = 0; y < H; y += 12) for (let x = (y / 12 % 2) * 14 - 28; x < W; x += 28) {
+        const k = 0.9 + r() * 0.15; c.fillStyle = `rgb(${196 * k | 0},${126 * k | 0},${70 * k | 0})`; c.fillRect(x + 1, y + 1, 26, 10);
+      }
+      c.fillStyle = '#e0457b'; c.beginPath(); c.arc(W / 2, 150, 115, 0, 7); c.fill();          // SU roundel
+      c.fillStyle = '#fff'; c.font = '800 120px sans-serif'; c.textAlign = 'center'; c.fillText('SU', W / 2, 192);
+      c.fillStyle = '#e0457b'; c.fillRect(W * 0.12, 330, W * 0.76, 230);                      // pink poster banner
+      c.fillStyle = '#f6d7e3'; for (let i = 0; i < 4; i++) c.fillRect(W * 0.17 + i * W * 0.17, 430, W * 0.12, 100);
+      c.fillStyle = '#1e252c'; for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) c.fillRect(W * 0.2 + i * W * 0.22, 640 + j * 110, W * 0.12, 80);   // small windows
+      c.fillStyle = '#1e252c'; for (let i = 0; i < 3; i++) c.fillRect(W * 0.18 + i * W * 0.24, 880, W * 0.14, 144);  // dark doors below
+    }, false);
+    const brickOrange = new THREE.MeshStandardMaterial({ color: 0xb8743f, roughness: 0.9 });
+    const towerFace = new THREE.MeshStandardMaterial({ map: towerTex, roughness: 0.85 });
+    const tw = 6.5, td = 1.6, th = 14.5;
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), [brickOrange, brickOrange, brickOrange, brickOrange, towerFace, brickOrange]);
+    tower.position.set(61.3, th / 2, -(-25.6 + td / 2 - 0.3));      // flush with the north wall, a little proud
+    tower.lookAt(61.3, th / 2, -(-25.6 + 10));                       // +z face (the roundel) faces north
+    tower.castShadow = true; group.add(tower);
+  }
+
   // ---- light railings along the top of the brick walls: posts every 1.5 m, two rails
   {
     const parts = [];
@@ -538,9 +610,6 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
     }
     const bulbs = new THREE.MeshStandardMaterial({ color: 0xffe9c4, emissive: 0xffd08a, emissiveIntensity: 1.2 });
     interior.add(new THREE.Mesh(merge(pend), bulbs));
-    const lamp = new THREE.PointLight(0xffd9a8, 14, 14, 1.6);
-    lamp.position.set(ROOF_C[0], f1 - 0.9, -ROOF_C[1]);
-    interior.add(lamp); warm.push(lamp);
     // the tall timber double doors, which swing open as you come near
     const leafW = DOOR.w / 2, leafG = new THREE.BoxGeometry(leafW, DOOR.h, 0.06); leafG.translate(leafW / 2, DOOR.h / 2, 0);
     const handle = new THREE.BoxGeometry(0.03, 0.9, 0.05); handle.translate(leafW - 0.15, 1.1, 0.05);
@@ -607,9 +676,6 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
     const m4 = new THREE.Matrix4();
     spots.forEach((p, i) => { m4.makeRotationY(i); m4.setPosition(p[0], f1, -p[1]); HT.setMatrixAt(i, m4); ST.setMatrixAt(i, m4); });
     interior.add(HT, ST);
-    const lamp = new THREE.PointLight(0xffc890, 10, 12, 1.6);
-    lamp.position.set(ROOF_C[0], eave - 0.8, -ROOF_C[1]);
-    interior.add(lamp); warm.push(lamp);
     const exitAt = lerp2(d0, d1, 0.88);
     const exitDoor = place(new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.2), new THREE.MeshStandardMaterial({ color: 0x111214 })), [exitAt[0] + bn0 * 0.03, exitAt[1] + bn1 * 0.03], f1 + 1.1, bn0, bn1);
     interior.add(exitDoor);
