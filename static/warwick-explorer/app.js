@@ -269,7 +269,7 @@ controls.screenSpacePanning = false;
 // ---------------------------------------------------------------- materials
 /** Floor height per facade style, matching tools/export.py. */
 const FLOOR = { brick: 2.8, render: 3.0, tile: 3.8, concrete: 3.8, glass: 4.2, metal: 4.0, terracotta: 4.2,
-  block: 3.8, buff: 3.5, whiterender: 3.5, punched: 3.8, ribbon: 3.8, palebrick: 3.8, cladding: 3.5, taupe: 3.0, sherbourne: 3.0, greyribbon: 3.8, blanktile: 5, libribbon: 3.8, westwood: 3.0, suhall: 6 };
+  block: 3.8, buff: 3.5, whiterender: 3.5, punched: 3.8, ribbon: 3.8, palebrick: 3.8, cladding: 3.5, taupe: 3.0, sherbourne: 3.0, greyribbon: 3.8, blanktile: 5, libribbon: 3.8, westwood: 3.0, suhall: 6, creampanel: 3.8 };
 
 /**
  * Researched looks for landmarks, overriding the guesses made from map data:
@@ -297,6 +297,7 @@ const LOOK = {
   'Warwick Business School': { style: 'palebrick' },            // pale grey brick, tall slot windows, dark drum (Boar 2020)
   'Warwick Students Union': { style: 'suhall', roofForm: 'hipped' },  // plain pale walls under a dark sloping roof (Street View 2026, Boar 2014)
   'SUHQ': { style: 'buff' },                                    // buff brick with white panels (Boar 2013)
+  'Engineering': { style: 'creampanel' },                       // cream concrete panels, narrow ribbon windows (Warwick 360 tour)
   'Physics': { style: 'ribbon' },                               // ribbon windows, sand spandrels (Boar 2013)
   'Physical Sciences': { style: 'ribbon' },
   'Social Sciences': { style: 'brick' },                        // red brick with white windows
@@ -514,7 +515,7 @@ function buildBuildings(list) {
     cop.setScalar(0.62 + t * 0.15);
 
     const fh = FLOOR[style] || 3;
-    const split = ['tile', 'concrete', 'glass', 'terracotta', 'ribbon', 'greyribbon', 'libribbon', 'blanktile', 'palebrick', 'whiterender'].includes(style) && h >= fh * 1.8;
+    const split = ['tile', 'concrete', 'glass', 'terracotta', 'ribbon', 'greyribbon', 'libribbon', 'creampanel', 'blanktile', 'palebrick', 'whiterender'].includes(style) && h >= fh * 1.8;
     const vault = roofForm === 'vault';
     let pitched = roofForm !== 'flat' && rec.holes.length === 0;
     let rect = null;

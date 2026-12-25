@@ -439,7 +439,17 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
     tower.castShadow = true; group.add(tower);
 
     // the tall pale slab tower that rises behind the SU's sloping roof (Boar photo 2010 and Street View)
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(7, 19, 4.5), new THREE.MeshStandardMaterial({ map: TEX.facade.block ? TEX.facade.block.c : null, color: 0xe4dccb, roughness: 0.9 }));
+    // pale grey with four vertical slits at the top and "warwick SU" on its Piazza side (Warwick 360 tour, Piazza view)
+    const slabTex = canvasTex(256, 512, (c, W, H) => {
+      c.fillStyle = '#d9d8d3'; c.fillRect(0, 0, W, H);
+      for (let y = 0; y < H; y += 54) { c.fillStyle = 'rgba(0,0,0,0.06)'; c.fillRect(0, y, W, 2); }
+      c.fillStyle = '#3a3d41'; for (let i = 0; i < 4; i++) c.fillRect(W * 0.3 + i * W * 0.12, 28, W * 0.05, 70);   // slits
+      c.fillStyle = '#4a4d52'; c.fillRect(W * 0.08, H * 0.62, W * 0.84, H * 0.16);                                // sign panel
+      c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = '600 30px sans-serif'; c.fillText('warwick', W / 2, H * 0.68);
+      c.font = '800 58px sans-serif'; c.fillText('SU', W / 2, H * 0.765);
+    }, false);
+    const slabPlain = new THREE.MeshStandardMaterial({ color: 0xd9d8d3, roughness: 0.9 }), slabFace = new THREE.MeshStandardMaterial({ map: slabTex, roughness: 0.85 });
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(7, 19, 4.5), [slabPlain, slabFace, slabPlain, slabPlain, slabPlain, slabPlain]);   // -x face looks west over the Piazza
     slab.position.set(64, 9.5, 48); slab.castShadow = true; group.add(slab);
 
     // low red-brick seating walls with pale caps round the top of the Piazza, where people sit
@@ -459,6 +469,24 @@ export function createPiazza(scene, { TEX, buildings, isBuilding, mobile = false
     const cube = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 2.0), new THREE.MeshStandardMaterial({ color: 0x5e6063, roughness: 0.9 }));
     cube.position.set(27, 0.45, 24); group.add(cube);
     PLAZA_RING = PLAZA;
+
+    // Warwick Arts Centre's 2021 entrance on its south side facing the plaza: tall gold columns under a dark
+    // canopy, with pale teal glazing above (Warwick 360 tour Piazza view; Boar photo Jan 2026)
+    {
+      const a = [14.8, 16.7], b = [38.2, 16.0], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, nx = uy, ny = -ux;      // outward: south
+      const at = (t, off) => [a[0] + ux * L * t + nx * off, a[1] + uy * L * t + ny * off];
+      const gold = new THREE.MeshStandardMaterial({ color: 0xc9a45a, metalness: 0.6, roughness: 0.35 });
+      const cols = [];
+      for (let k = 0; k < 6; k++) { const p = at(0.2 + k * 0.12, 3.0), g = new THREE.BoxGeometry(0.7, 7.5, 0.7); g.translate(p[0], 3.75, -p[1]); cols.push(g); }
+      const colMesh = new THREE.Mesh(merge(cols), gold); colMesh.castShadow = true;
+      const c0 = at(0.15, 1.7), c1 = at(0.89, 1.7), cm = [(c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2], cl = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(cl + 1.2, 0.6, 3.8), [gold, gold, gold, new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.6 }), gold, gold]);
+      canopy.position.set(cm[0], 7.8, -cm[1]); canopy.rotation.y = Math.atan2(-uy, ux); canopy.castShadow = true;
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.8, 6), new THREE.MeshStandardMaterial({ color: 0x9fd3d1, roughness: 0.15, metalness: 0.3 }));
+      const gp = at(0.5, 0.08); glass.position.set(gp[0], 11.5, -gp[1]); glass.lookAt(gp[0] + nx, 11.5, -(gp[1] + ny));
+      group.add(colMesh, canopy, glass);
+    }
   }
 
   // ---- light railings along the top of the brick walls: posts every 1.5 m, two rails

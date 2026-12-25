@@ -441,6 +441,24 @@ function suhall(seed = 107) {
   return { ...finish(P), TW: 6, TH: 6, bump: 0.6 };
 }
 
+/**
+ * Large cream concrete panels with narrow ribbon windows, as on the Engineering
+ * building's cantilevered upper floors (Warwick 360 tour, Engineering view). 6 m x 7.6 m.
+ */
+function creampanel(seed = 109) {
+  const P = painter(), r = rng(seed);
+  P.rect(0, 0, S, S, { c: '#bdb8ac', r: 0.8, b: 0.35 });
+  for (let y = 0; y < S; y += 128) for (let x = 0; x < S; x += 170)
+    P.rect(x + 2, y + 2, 166, 124, { c: new THREE.Color('#e4dfd2').multiplyScalar(0.95 + r() * 0.06).getStyle(), r: 0.8, b: 0.6 });
+  P.streaks(0.08, seed);
+  for (let j = 0; j < 2; j++) {
+    const y = j * 256 + 150;
+    P.rect(0, y - 4, S, 66, { c: '#30363c', r: 0.4, b: 0.25 });
+    for (let k = 0; k < 8; k++) windowAt(P, r, k * 64 + 3, y, 58, 58, { frame: '#c9c5bb', glass: '#2a3741', sill: null, bars: 0, lit: 0.5, deep: 0.25 });
+  }
+  return { ...finish(P), TW: 6, TH: 7.6, bump: 0.8 };
+}
+
 // ------------------------------------------------------------------ roofs
 
 /** Overlapping roof tiles or slates in rows. kind 'slate' (grey) or 'clay' (red-brown). 4 m x 4 m. */
@@ -563,7 +581,7 @@ export function makeTextures() {
   return {
     facade: { brick: brick(), render: render(), tile: tile(), concrete: concrete(), glass: glass(), metal: metal(), shop: shopfront(), terracotta: terracotta(),
       block: block(), buff: buff(), whiterender: whiterender(), punched: punched(), ribbon: ribbon(), palebrick: palebrick(), cladding: cladding(),
-      taupe: palebrick(97, '#a8957f', '#8f8172'), greyribbon: ribbon(101, '#b4b7b6'), blanktile: blanktile(), libribbon: ribbon(105, '#cdcac0'), westwood: westwood(), suhall: suhall(), sherbourne: sherbourne() },
+      taupe: palebrick(97, '#a8957f', '#8f8172'), greyribbon: ribbon(101, '#b4b7b6'), blanktile: blanktile(), libribbon: ribbon(105, '#cdcac0'), westwood: westwood(), suhall: suhall(), creampanel: creampanel(), sherbourne: sherbourne() },
     roof: { slate: roofTiles('slate'), clay: roofTiles('clay', 24), flat: flatRoof(), seam: seamRoof(), timber: timber() },
     ground: { grass: grass(), asphalt: asphalt(), cycle: asphalt(47, '#7a4a40'), parking: asphalt(53, '#5a5b5c'), paving: paving(), road: roadMarked(), ripples: ripples() }
   };
